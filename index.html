@@ -1,0 +1,1313 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Clip Desk</title>
+<link rel="icon" href="data:,">
+<style>
+  :root {
+    --bg: #111214; --panel: #1a1b1f; --raise: #24262b; --line: #2a2c31; --edge: #383a41;
+    --text: #e8e6e1; --dim: #a3a19b;
+    --accent: #e8b04a; --accent-ink: #1b1405; --tag: #4ade80; --live: #e5484d; --saved: #8fc7ff; --warn: #e39a62;
+    --sel: rgba(232, 176, 74, .25); --gutter: 68px;
+  }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text);
+    font: 14px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  ::selection { background: rgba(232, 176, 74, .35); }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .app { display: grid; grid-template-columns: 320px 1fr; height: 100vh; }
+
+  /* sidebar: the list of sessions, or the moments of the open one */
+  aside { border-right: 1px solid var(--line); background: var(--panel); display: flex; flex-direction: column; min-height: 0; }
+  .sideview { flex: 1; min-height: 0; overflow-y: auto; scrollbar-width: thin; scrollbar-color: #3a3c43 transparent; }
+  #viewMoments { display: flex; flex-direction: column; overflow: hidden; }
+  aside h2 { font-size: 11px; letter-spacing: .08em; text-transform: uppercase; color: var(--dim);
+    margin: 18px 16px 8px; font-weight: 600; }
+  .disk { color: var(--dim); font-size: 12px; margin: -4px 16px 8px; font-variant-numeric: tabular-nums; }
+  .item { display: block; width: 100%; text-align: left; background: none; border: 0; color: inherit;
+    padding: 9px 16px; cursor: pointer; font: inherit; text-decoration: none; }
+  .item:hover { background: #222328; }
+  .item:disabled { cursor: default; background: none; }
+  .item.on { background: #2a2c33; }
+  .item.on .t { color: var(--accent); }
+  .item .t { font-weight: 600; display: flex; align-items: center; gap: 8px; }
+  .item .m { color: var(--dim); font-size: 12px; margin-top: 2px; }
+  .item .s { font-size: 13px; margin-top: 3px; }
+  .item .w { color: var(--warn); font-size: 12px; margin-top: 3px; }
+  .item .n { color: var(--text); font-size: 12px; margin-top: 4px; opacity: .85; }
+  .item.clip .t { font-weight: 500; }
+  .group { padding: 10px 16px 2px; }
+  .group .t { font-weight: 600; display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+  .group .t span { color: var(--dim); font-size: 12px; font-weight: 400; white-space: nowrap; }
+  .group .w { color: var(--warn); font-size: 12px; margin-top: 2px; }
+  .item.sub { padding-left: 30px; }
+  .item.sub .t { font-weight: 500; }
+  .tags { color: var(--tag); }
+  .badge { font-size: 11px; font-weight: 700; letter-spacing: .05em; padding: 0 6px; border-radius: 3px; }
+  .badge.live { background: #c92a35; color: #fff; }
+  .badge.wait { background: #33353b; color: #d6d3cc; }
+  .empty { color: var(--dim); padding: 4px 16px 12px; font-size: 13px; }
+
+  .back { display: flex; align-items: center; gap: 6px; background: none; border: 0; color: var(--dim); font: inherit;
+    padding: 14px 16px 6px; cursor: pointer; width: 100%; text-align: left; }
+  .back:hover { color: var(--text); }
+  .back svg { width: 14px; height: 14px; flex: none; }
+  .open { padding: 2px 16px 0; }
+  .open .t { font-weight: 600; font-size: 15px; display: flex; align-items: center; gap: 8px; }
+  .open .m { color: var(--dim); font-size: 12px; margin-top: 2px; }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; padding: 12px 16px 8px; }
+  .chip { display: inline-flex; align-items: center; gap: 4px; padding: 3px 9px; border-radius: 999px; font: inherit;
+    font-size: 12px; cursor: pointer; background: none; color: var(--dim); border: 1px solid var(--edge); }
+  .chip:hover { color: var(--text); }
+  .chip[aria-pressed=true] { background: #33353c; color: var(--text); border-color: #5a5c65; }
+  .chip:disabled { opacity: .45; cursor: default; }
+  .chip .n { font-variant-numeric: tabular-nums; margin-left: 2px; color: var(--dim); }
+  .mhint { color: var(--dim); font-size: 12px; padding: 0 16px 10px; border-bottom: 1px solid var(--line); }
+  .moments { flex: 1; min-height: 0; overflow-y: auto; padding-bottom: 12px; scrollbar-width: thin; scrollbar-color: #3a3c43 transparent; }
+  .moments .empty { padding-top: 14px; }
+  .mgroup { position: sticky; top: 0; z-index: 1; display: flex; justify-content: space-between; align-items: baseline; gap: 8px;
+    width: 100%; background: var(--panel); border: 0; color: inherit; font: inherit; text-align: left; padding: 14px 16px 5px;
+    cursor: pointer; }
+  .mgroup .t { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .mgroup .m { color: var(--dim); font-size: 12px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .mgroup:hover .t { color: var(--accent); }
+  .mrow { display: grid; grid-template-columns: 96px 1fr; column-gap: 10px; align-items: center; width: 100%; background: none;
+    border: 0; color: inherit; font: inherit; text-align: left; padding: 5px 16px; cursor: pointer; scroll-margin-top: 44px; }
+  .mrow:hover { background: #222328; }
+  .mrow.now { background: #2a2c33; }
+  .mrow img { width: 96px; height: 54px; object-fit: cover; border-radius: 4px; background: #0b0b0c; display: block; }
+  .mrow .mt { display: block; color: var(--dim); font-size: 12px; font-variant-numeric: tabular-nums; }
+  .mrow .mx { display: block; margin-top: 1px; overflow-wrap: anywhere; }
+  .mrow .ms { display: block; color: var(--saved); font-size: 12px; margin-top: 1px; }
+  .livebar { border-top: 1px solid var(--line); padding: 10px 16px 12px; display: grid; gap: 6px; }
+  .livebar .t { font-size: 12px; color: var(--dim); display: flex; align-items: center; gap: 8px; }
+  .livebar button { width: 100%; }
+
+  main { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+  .stage { flex: 1; min-height: 0; background: #000; display: flex; align-items: center; justify-content: center; position: relative; }
+  video { max-width: 100%; max-height: 100%; display: block; cursor: pointer; }
+  .msg { position: absolute; color: var(--dim); font-size: 15px; text-align: center; padding: 20px; }
+  .cap { position: absolute; left: 16px; top: 14px; background: rgba(0, 0, 0, .78); padding: 5px 10px; border-radius: 6px;
+    font-size: 15px; font-variant-numeric: tabular-nums; opacity: 0; transition: opacity .2s; pointer-events: none; }
+  .cap.show { opacity: 1; }
+  .bar { padding: 10px 20px 14px; border-top: 1px solid var(--line); background: var(--panel); }
+  .tracks { margin-left: var(--gutter); }
+
+  /* strip */
+  .ruler { position: relative; height: 18px; font-size: 11px; color: var(--dim); font-variant-numeric: tabular-nums;
+    overflow: hidden; user-select: none; }
+  .ruler span { position: absolute; top: 1px; padding-left: 4px; border-left: 1px solid #44464e; height: 16px; white-space: nowrap; }
+  .strip { position: relative; height: 72px; background: #0b0b0c; border-radius: 6px; overflow: hidden; cursor: pointer;
+    user-select: none; touch-action: none; }
+  .tiles { position: absolute; inset: 0; }
+  .tiles img { position: absolute; top: 0; height: 100%; object-fit: cover; border-right: 1px solid #000;
+    background: #1b1c20; -webkit-user-drag: none; pointer-events: none; }
+  .strip .sel { position: absolute; top: 0; bottom: 0; border-left: 2px solid var(--accent);
+    border-right: 2px solid var(--accent); pointer-events: none; }
+  .strip .dimL, .strip .dimR { position: absolute; top: 0; bottom: 0; background: rgba(0,0,0,.5); pointer-events: none; }
+  .strip .head { position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: #fff; pointer-events: none;
+    box-shadow: 0 0 0 1px rgba(0,0,0,.6); }
+  .strip .hoverline { position: absolute; top: 0; bottom: 0; width: 1px; background: rgba(255,255,255,.55); pointer-events: none; }
+  /* the grips sit outside the clip, so a short clip's two grips never cover each other */
+  .strip .handle { position: absolute; top: 0; bottom: 0; width: 14px; cursor: ew-resize; }
+  .strip .handle::after { content: ""; position: absolute; top: 20px; bottom: 20px; width: 5px; border-radius: 3px;
+    background: var(--accent); box-shadow: 0 0 0 1px rgba(0,0,0,.6); }
+  #hIn { margin-left: -14px; } #hIn::after { right: 3px; }
+  #hOut::after { left: 3px; }
+  .strip .startmark { position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: var(--accent);
+    pointer-events: none; }
+  .strip .startmark::after { content: "Start"; position: absolute; top: 0; left: 2px; background: var(--accent);
+    color: var(--accent-ink); font-size: 11px; font-weight: 700; line-height: 16px; padding: 0 5px; border-radius: 0 3px 3px 0; }
+  .peek { position: fixed; z-index: 5; width: 320px; pointer-events: none; background: #000; border: 1px solid #44464e;
+    border-radius: 6px; overflow: hidden; box-shadow: 0 8px 24px rgba(0,0,0,.5); }
+  .peek img { display: block; width: 320px; height: 180px; object-fit: cover; background: #1b1c20; }
+  .peek div { position: absolute; left: 6px; bottom: 6px; background: rgba(0,0,0,.75); padding: 1px 6px; border-radius: 3px;
+    font-size: 12px; font-variant-numeric: tabular-nums; max-width: 296px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .strip.zoomed { box-shadow: 0 0 0 1.5px var(--accent); }
+
+  /* lanes and the overview share the strip's time axis; their names sit in the gutter on the left */
+  .lanerow { position: relative; }
+  .lanelabel { position: absolute; right: 100%; top: 0; bottom: 0; margin-right: 10px; display: flex; align-items: center;
+    font-size: 11px; color: var(--dim); white-space: nowrap; user-select: none; }
+
+  /* overview: the whole part, with the stretch the strip shows boxed in gold */
+  .overview { position: relative; height: 24px; margin-top: 6px; background: #24262b; border-radius: 4px;
+    cursor: pointer; user-select: none; touch-action: none; }
+  .overview .ovwin { position: absolute; top: 0; bottom: 0; min-width: 8px; margin-left: -1px; border-radius: 4px;
+    background: rgba(232, 176, 74, .2); border: 1.5px solid var(--accent); cursor: grab; }
+  .overview.full .ovwin { background: none; border-color: #4a4c54; cursor: pointer; }
+  .overview .ovsel { position: absolute; top: 8px; bottom: 8px; background: var(--accent); opacity: .7; pointer-events: none; }
+  .overview .ovstart { position: absolute; top: 2px; bottom: 2px; width: 2px; margin-left: -1px; background: var(--accent); pointer-events: none; }
+  .overview .ovhead { position: absolute; top: -2px; bottom: -2px; width: 2px; margin-left: -1px; background: #fff; pointer-events: none; }
+  .overview .ovm { position: absolute; top: 5px; bottom: 5px; width: 2px; margin-left: -1px; pointer-events: none; }
+  .overview .ovdone { position: absolute; bottom: 0; height: 3px; min-width: 2px; background: var(--saved); pointer-events: none; }
+  .ovm.kill { background: #e5484d; } .ovm.death { background: #e8e6e1; } .ovm.boss { background: #b48cff; } .ovm.zone { background: #4aa3e8; }
+
+  /* your tags (Alt+F12 in game): green flags on the strip; exported clips: a blue underline */
+  .marks { position: absolute; inset: 0; pointer-events: none; }
+  .flag { position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: var(--tag);
+    box-shadow: 0 0 0 1px rgba(0,0,0,.55); }
+  .flag::before { content: ""; position: absolute; top: 0; left: 2px; border-left: 10px solid var(--tag);
+    border-top: 6px solid transparent; border-bottom: 6px solid transparent; }
+  .done { position: absolute; top: 0; bottom: 0; min-width: 2px; background: rgba(143, 199, 255, .1);
+    box-shadow: inset 0 -3px 0 var(--saved); }
+  .done span { position: absolute; left: 4px; bottom: 7px; background: rgba(0,0,0,.75); color: var(--saved); font-size: 11px;
+    padding: 0 5px; border-radius: 3px; white-space: nowrap; }
+  .ovm.tag, .dot.tag { background: var(--tag); }
+
+  /* game timeline: lanes from the combat log on the strip's time axis */
+  .tl { margin-top: 4px; display: flex; flex-direction: column; gap: 3px; user-select: none; touch-action: none; }
+  .tl:empty { display: none; }
+  .lane { position: relative; height: 18px; background: #17181b; border-radius: 4px; overflow: hidden; cursor: pointer; }
+  .lane.heat { height: 30px; }
+  .lane canvas { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+  .sp { position: absolute; top: 0; bottom: 0; padding: 0 5px; font-size: 11px; line-height: 18px; white-space: nowrap;
+    overflow: hidden; text-overflow: ellipsis; color: #f1efe9; border-radius: 3px; box-shadow: inset -1px 0 0 rgba(0,0,0,.6);
+    pointer-events: none; }
+  .sp.world { background: #33353c; color: #c9c6bf; }
+  .sp.bg { background: #8a2f33; }
+  .sp.arena { background: #9a5a1c; }
+  .sp.instance { background: #4f3a86; }
+  .sp.loading { z-index: 1; background: repeating-linear-gradient(135deg, #2c2d32 0 4px, #1c1d21 4px 8px); }
+  .sp.boss { background: #5e4596; }
+  .sp.boss.wipe { background: #4a4c54; }
+  .sp.group { background: #24506e; }
+  .sp.group.raid { background: #2d3f73; }
+  .mo { position: absolute; top: 50%; width: 10px; height: 10px; margin: -5px 0 0 -5px; border-radius: 50%;
+    box-shadow: 0 0 0 1.5px rgba(0,0,0,.8); pointer-events: none; }
+  .mo.kill, .dot.kill { background: #e5484d; }
+  .mo.kill.multi { box-shadow: 0 0 0 1.5px rgba(0,0,0,.8), 0 0 0 3.5px #e5484d; }
+  .mo.death, .dot.death { background: #e8e6e1; }
+  .mo.death { width: 9px; height: 9px; margin: -4.5px 0 0 -4.5px; border-radius: 2px; transform: rotate(45deg); }
+  .mo.big, .dot.big { background: var(--accent); }
+  .mo.big { width: 8px; height: 8px; margin: -4px 0 0 -4px; }
+  .mo.interrupt, .dot.interrupt { background: #3fc1c9; }
+  .mo.interrupt { width: 7px; height: 7px; margin: -3.5px 0 0 -3.5px; border-radius: 1px; }
+  .mo.tag { background: var(--tag); width: 4px; height: 14px; margin: -7px 0 0 -2px; border-radius: 1px; }
+  .mo.hk, .mo.mob { width: 2px; height: 8px; margin: -4px 0 0 -1px; border-radius: 0; box-shadow: none; }
+  .mo.hk { background: rgba(229, 72, 77, .55); }
+  .mo.mob { background: rgba(232, 176, 74, .45); }
+  .dot.boss { background: #b48cff; }
+  /* the same shapes as in the moments lane, for the chips, the list and the legend */
+  .dot { display: inline-block; flex: none; width: 8px; height: 8px; border-radius: 50%; margin: 0 4px 0 2px; }
+  .dot.death { border-radius: 1px; transform: rotate(45deg) scale(.85); }
+  .dot.interrupt { border-radius: 1px; }
+  .dot.tag { width: 4px; height: 12px; border-radius: 1px; margin: 0 6px 0 4px; vertical-align: -2px; }
+  .dot.multi { box-shadow: 0 0 0 1.5px var(--panel), 0 0 0 3px #e5484d; margin: 0 7px 0 4px; }
+  .dot.hk, .dot.mob { width: 2px; height: 10px; border-radius: 0; margin: 0 7px 0 5px; vertical-align: -1px; }
+  .dot.hk { background: rgba(229, 72, 77, .7); } .dot.mob { background: rgba(232, 176, 74, .6); }
+  .dot.saved { width: 12px; height: 3px; border-radius: 0; background: var(--saved); vertical-align: 2px; }
+  .dot.out { border-radius: 0; background: var(--accent); width: 4px; height: 10px; margin: 0 6px 0 4px; vertical-align: -1px; }
+  .dot.in { border-radius: 0; background: #e5484d; width: 4px; height: 10px; margin: 0 6px 0 4px; vertical-align: -1px; }
+
+  .row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 10px; }
+  .rgroup { margin-left: auto; display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; }
+  .time { font-variant-numeric: tabular-nums; min-width: 216px; padding-left: 4px; white-space: nowrap; }
+  .time b { color: var(--accent); font-weight: 600; font-size: 15px; margin-right: 8px; }
+  .time span { color: var(--dim); font-size: 12px; }
+  .zoomtext { color: var(--dim); font-size: 12px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .range { color: var(--dim); font-size: 13px; min-width: 292px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .range.has { color: var(--text); }
+  .range b { color: var(--accent); font-weight: 600; }
+  button.b { background: #2a2c32; color: var(--text); border: 1px solid var(--edge); border-radius: 6px;
+    padding: 7px 11px; font: inherit; cursor: pointer; white-space: nowrap; }
+  button.b:hover { background: #33353c; }
+  button.b kbd { color: #b8b5ae; font: 11px ui-monospace, monospace; margin-left: 4px; }
+  button.b.quiet { background: none; border-color: transparent; color: var(--dim); }
+  button.b.quiet:hover, button.b.quiet[aria-expanded=true] { background: #2a2c32; color: var(--text); }
+  button.go { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); font-weight: 700; }
+  button.go:hover { background: #f2c063; }
+  button.go kbd { color: #4a360c; }
+  button.b:disabled { background: #202125; color: #7f7d78; border-color: #2c2e33; cursor: default; }
+  button.b:disabled kbd { color: #6f6d68; }
+  input[type=text] { background: var(--raise); color: var(--text); border: 1px solid var(--edge); border-radius: 6px;
+    padding: 7px 10px; font: inherit; min-width: 0; caret-color: var(--accent); }
+  input[type=text]::placeholder { color: #94928c; opacity: 1; }
+  input#label { width: 176px; } input#note { flex: 1; min-width: 200px; }
+  .toast { position: fixed; right: 20px; top: 16px; background: #2b2d33; border: 1px solid #44464e;
+    padding: 10px 14px; border-radius: 8px; max-width: 420px; opacity: 0; transform: translateY(-8px);
+    transition: .2s; pointer-events: none; z-index: 8; }
+  .toast.show { opacity: 1; transform: none; }
+  .toast.err { border-color: var(--live); }
+
+  /* shortcuts and legend, opened with ? */
+  .help { position: fixed; right: 20px; bottom: 118px; z-index: 7; width: 620px; max-width: calc(100vw - 40px);
+    max-height: calc(100vh - 140px); overflow-y: auto; background: #202125; border: 1px solid #44464e; border-radius: 10px;
+    padding: 6px 20px 16px; box-shadow: 0 12px 32px rgba(0,0,0,.55); font-size: 13px; scrollbar-width: thin; scrollbar-color: #3a3c43 transparent; }
+  .help .cols { display: grid; grid-template-columns: 1fr 1fr; column-gap: 28px; }
+  .help h3 { font-size: 11px; letter-spacing: .08em; text-transform: uppercase; color: var(--dim); font-weight: 600; margin: 16px 0 6px; }
+  .help dl { margin: 0; display: grid; grid-template-columns: auto 1fr; gap: 5px 10px; align-items: baseline; }
+  .help dt { white-space: nowrap; } .help dd { margin: 0; color: #cfccc5; }
+  .help kbd { font: 11px ui-monospace, monospace; background: var(--raise); border: 1px solid var(--edge);
+    border-radius: 3px; padding: 0 4px; color: var(--text); }
+  .help .legend { display: grid; grid-template-columns: 1fr 1fr; gap: 5px 28px; color: #cfccc5; }
+  .help .legend i { margin-right: 8px; }
+  .help .foot { color: var(--dim); margin: 14px 0 0; font-size: 12px; overflow-wrap: anywhere; }
+
+  /* narrower windows (a half-screen tile): key hints move to the Shortcuts panel, the sidebar shrinks */
+  @media (max-width: 1500px) {
+    button.b kbd { display: none; }
+    .zoomtext { display: none; }
+    .time { min-width: 0; }
+  }
+  @media (max-width: 1100px) {
+    .app { grid-template-columns: 264px 1fr; }
+    .mrow { grid-template-columns: 72px 1fr; }
+    .mrow img { width: 72px; height: 40px; }
+    .range { flex-basis: 100%; }
+    .help .cols, .help .legend { grid-template-columns: 1fr; }
+  }
+</style>
+</head>
+<body>
+<div class="app">
+  <aside>
+    <div class="sideview" id="viewSessions">
+      <h2>Sessions</h2>
+      <div class="disk" id="disk"></div>
+      <div id="sessions"></div>
+      <h2>Exported clips</h2>
+      <div id="clips"></div>
+    </div>
+    <div class="sideview" id="viewMoments" hidden>
+      <button class="back" id="back" type="button">
+        <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 3 5 8l5 5"/></svg>
+        All sessions
+      </button>
+      <div class="open"><div class="t" id="openTitle"></div><div class="m" id="openMeta"></div></div>
+      <div class="chips" id="chips" role="group" aria-label="Kinds of moments to list"></div>
+      <div class="mhint">N next · Shift+N previous · click one to play it</div>
+      <div class="moments" id="moments"></div>
+    </div>
+    <div class="livebar" id="splitbox" hidden>
+      <div class="t"><span class="badge live">LIVE</span> Recording now</div>
+      <button class="b" id="tagNow" type="button">Tag this moment <kbd>Alt+F12</kbd></button>
+      <button class="b" id="split" type="button">Start a new part now <kbd>Alt+F11</kbd></button>
+    </div>
+  </aside>
+  <main>
+    <div class="stage">
+      <video id="v" preload="auto"></video>
+      <div class="msg" id="msg">Pick a session on the left.</div>
+      <div class="cap" id="cap"></div>
+    </div>
+    <div class="bar">
+      <div class="tracks">
+        <div class="ruler" id="ruler"></div>
+        <div class="strip" id="strip">
+          <div class="tiles" id="tiles"></div>
+          <div class="marks" id="marks"></div>
+          <div class="dimL" id="dimL" hidden></div>
+          <div class="dimR" id="dimR" hidden></div>
+          <div class="sel" id="sel" hidden></div>
+          <div class="startmark" id="startmark" hidden></div>
+          <div class="hoverline" id="hoverline" hidden></div>
+          <div class="head" id="head" hidden></div>
+          <div class="handle" id="hIn" hidden></div>
+          <div class="handle" id="hOut" hidden></div>
+        </div>
+        <div class="tl" id="tl"></div>
+        <div class="lanerow">
+          <span class="lanelabel">Overview</span>
+          <div class="overview full" id="ov">
+            <div id="ovMarks"></div>
+            <div class="ovsel" id="ovSel" hidden></div>
+            <div class="ovstart" id="ovStart" hidden></div>
+            <div class="ovwin" id="ovWin"></div>
+            <div class="ovhead" id="ovHead"></div>
+          </div>
+        </div>
+      </div>
+      <div class="row">
+        <button class="b" id="play" type="button"><span id="playLabel">Play</span> <kbd>Space</kbd></button>
+        <span class="time" id="time"><b id="timeNow">–</b><span id="timeEl"></span></span>
+        <button class="b" id="setIn" type="button">Start here <kbd>I</kbd></button>
+        <button class="b" id="setOut" type="button">End here <kbd>O</kbd></button>
+        <button class="b" id="last30" type="button">30 s to here <kbd>B</kbd></button>
+        <button class="b" id="playSel" type="button">Play clip <kbd>P</kbd></button>
+        <button class="b" id="clipTag" type="button" hidden>Clip next tag <kbd>T</kbd></button>
+        <span class="rgroup">
+          <span class="zoomtext" id="zoomhint"></span>
+          <button class="b" id="zoom" type="button">Zoom in <kbd>Z</kbd></button>
+          <button class="b" id="showAll" type="button" hidden>Show all <kbd>Shift+Z</kbd></button>
+          <button class="b" id="now" type="button" hidden>Jump to now <kbd>R</kbd></button>
+          <button class="b quiet" id="helpBtn" type="button" aria-expanded="false" aria-controls="help">Shortcuts <kbd>?</kbd></button>
+        </span>
+      </div>
+      <div class="row">
+        <span class="range" id="range"></span>
+        <input type="text" id="label" aria-label="Clip name" placeholder="name (wsg, dot-kill)">
+        <input type="text" id="note" aria-label="What happens in the clip" placeholder="what happens / the joke (optional)">
+        <button class="b go" id="export" type="button"><span id="exportLabel">Export clip</span> <kbd>Enter</kbd></button>
+      </div>
+    </div>
+  </main>
+</div>
+<div class="peek" id="peek" hidden><img id="peekImg" alt="" src="data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw=="><div id="peekTime"></div></div>
+<div class="help" id="help" role="dialog" aria-label="Shortcuts and marks" hidden>
+  <div class="cols">
+    <div>
+      <h3>Find</h3>
+      <dl>
+        <dt><kbd>N</kbd></dt><dd>next moment of the kinds picked in the list (<kbd>Shift</kbd>: previous)</dd>
+        <dt>Click</dt><dd>a row in the list or a mark in the moments lane: jump there and play</dd>
+        <dt>Click</dt><dd>a zone, boss or group span: zoom to it</dd>
+      </dl>
+      <h3>Play</h3>
+      <dl>
+        <dt><kbd>Space</kbd></dt><dd>play or pause (a click on the video does the same)</dd>
+        <dt><kbd>←</kbd> <kbd>→</kbd></dt><dd>1 s</dd>
+        <dt><kbd>J</kbd> <kbd>L</kbd></dt><dd>10 s (<kbd>Shift</kbd>: 1 min)</dd>
+        <dt><kbd>,</kbd> <kbd>;</kbd></dt><dd>one frame back, one frame on (<kbd>.</kbd> also steps on)</dd>
+        <dt><kbd>R</kbd></dt><dd>jump to now, while WoW is recording</dd>
+      </dl>
+      <h3>Zoom</h3>
+      <dl>
+        <dt>Wheel</dt><dd>on the strip or the lanes: zoom (<kbd>Shift</kbd>: scroll sideways)</dd>
+        <dt><kbd>Z</kbd></dt><dd>2 minutes around the playhead (<kbd>Shift</kbd>: show all)</dd>
+        <dt>Overview</dt><dd>click to go there, drag the gold box to scroll</dd>
+      </dl>
+    </div>
+    <div>
+      <h3>Cut</h3>
+      <dl>
+        <dt><kbd>I</kbd> <kbd>O</kbd></dt><dd>start and end of the clip, at the playhead</dd>
+        <dt><kbd>B</kbd></dt><dd>the 30 s before the playhead</dd>
+        <dt>Drag</dt><dd>the gold grips to adjust</dd>
+        <dt><kbd>P</kbd></dt><dd>play the clip</dd>
+        <dt><kbd>T</kbd></dt><dd>select the 30 s before the next tag</dd>
+        <dt><kbd>Esc</kbd></dt><dd>clear the clip (<kbd>Ctrl</kbd>+<kbd>Z</kbd> brings it back)</dd>
+        <dt><kbd>Enter</kbd></dt><dd>go to the name field; <kbd>Enter</kbd> there saves the clip</dd>
+      </dl>
+      <h3>In game</h3>
+      <dl>
+        <dt><kbd>Alt+F10</kbd></dt><dd>open the clip desk on the last 30 s</dd>
+        <dt><kbd>Alt+F12</kbd></dt><dd>tag a play, right after it</dd>
+        <dt><kbd>Alt+F11</kbd></dt><dd>start a new part of the session</dd>
+      </dl>
+    </div>
+  </div>
+  <h3>Marks</h3>
+  <div class="legend">
+    <span><i class="dot kill"></i>Kill</span>
+    <span><i class="dot kill multi"></i>Double kill or more</span>
+    <span><i class="dot death"></i>You died</span>
+    <span><i class="dot big"></i>Big hit</span>
+    <span><i class="dot interrupt"></i>Interrupt</span>
+    <span><i class="dot tag"></i>Your tag</span>
+    <span><i class="dot hk"></i>Honor kill nearby</span>
+    <span><i class="dot mob"></i>Mob kill</span>
+    <span><i class="dot out"></i>Action: your damage and healing</span>
+    <span><i class="dot in"></i>Action: damage you take</span>
+    <span><i class="dot saved"></i>Already exported as a clip</span>
+  </div>
+  <p class="foot">Clips are saved to <span id="inbox"></span></p>
+</div>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+<script src="/hls.min.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+const v = $('v');
+let state = { sessions: [], clips: [], live: '' };
+let cur = null;            // { name, part }
+let info = null;           // /api/part answer for cur: url, first, starts[], duration, live, offset, t0
+let hls = null;
+let dur = 0;               // known length of the part (grows while live)
+let sel = { a: null, b: null };
+let view = { a: 0, b: 0 }; // visible window of the strip
+let stopAt = null;
+let drag = null;           // strip drag: { which: 'seek' | 'a' | 'b', off }
+let tl = null;             // /api/timeline answer for the open part: lanes from the combat log
+let events = [];           // tl.moments plus tags: { t, kind, who?, multi?, spell?, amount? }
+let shown = [];            // the events in the sidebar list (the kinds picked with the chips); N walks these
+let sideMode = 'sessions'; // what the sidebar shows: 'sessions' or 'moments'
+let exporting = false;
+const selUndo = [], selRedo = [];
+
+// ---------- formatting ----------
+const pad = n => String(n).padStart(2, '0');
+const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const plural = (n, one, many) => `${n} ${n === 1 ? one : many || one + 's'}`;
+const fmt = (s, dec = 1) => {
+  if (s == null || !isFinite(s)) return '–';
+  const q = 10 ** dec;
+  s = Math.floor(Math.max(0, s) * q + 1e-6) / q;
+  const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), ss = (s % 60).toFixed(dec).padStart(dec + 3, '0');
+  return h ? `${h}:${pad(m)}:${ss}` : `${m}:${ss}`;
+};
+const fmtShort = s => {
+  const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), sec = Math.floor(s % 60);
+  return h ? `${h}:${pad(m)}:${pad(sec)}` : `${m}:${pad(sec)}`;
+};
+const fmtLen = s => s == null ? '' : (s >= 3600 ? `${Math.floor(s / 3600)} h ${Math.round(s % 3600 / 60)} min` : `${Math.max(1, Math.round(s / 60))} min`);
+const fmtSpan = s => s < 90 ? `${Math.round(s)} s` : s < 5400 ? `${Math.round(s / 60)} min` : fmtLen(s);
+const fmtClip = s => s < 60 ? `${s.toFixed(1)} s` : fmt(s);
+const startDate = name => {
+  const m = name.match(/^(\d{4})-(\d\d)-(\d\d)_(\d\d)-(\d\d)-(\d\d)/);
+  return m ? new Date(+m[1], m[2] - 1, +m[3], +m[4], +m[5], +m[6]) : new Date();
+};
+const day = d => d.toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' });
+const clock = d => d.toTimeString().slice(0, 5);
+// wall-clock time of a moment of the open part (what the game's clock showed), or elapsed time without t0
+const clockAt = (t, sec = true) => {
+  if (!info || !info.t0) return fmtShort(t);
+  const d = new Date((info.t0 + t) * 1000);
+  return `${pad(d.getHours())}:${pad(d.getMinutes())}` + (sec ? ':' + pad(d.getSeconds()) : '');
+};
+const isCur = (name, part) => !!cur && cur.name === name && cur.part === part;
+const isZoomed = () => !!dur && (view.a > 0.01 || view.b < dur - 0.5);
+
+function toast(text, err) {
+  const t = $('toast');
+  t.textContent = text; t.className = 'toast show' + (err ? ' err' : '');
+  clearTimeout(toast.h); toast.h = setTimeout(() => t.className = 'toast', err ? 6000 : 3500);
+}
+function caption(text) {  // a line over the video, where you are looking after a jump
+  const c = $('cap');
+  c.textContent = text; c.classList.add('show');
+  clearTimeout(caption.h); caption.h = setTimeout(() => c.classList.remove('show'), 4000);
+}
+async function api(path, body) {
+  let r, j;
+  try { r = await fetch(path, body ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : {}); }
+  catch (e) { throw new Error('The clip desk server is not answering.'); }
+  try { j = await r.json(); }
+  catch (e) { throw new Error(r.status === 404 ? 'That recording is not there any more.' : `The clip desk server answered ${r.status}.`); }
+  if (j.error) throw new Error(j.error);
+  return j;
+}
+
+// ---------- sidebar: sessions ----------
+const LIVE = '<span class="badge live">LIVE</span>';
+const SHORT = { 'Alterac Valley': 'AV', 'Warsong Gulch': 'WSG', 'Arathi Basin': 'AB', 'Eye of the Storm': 'EotS' };
+function summaryText(s) {  // "AV ×4 · WSG · 27 kills · 2 multi-kills"
+  if (!s || !s.places) return '';
+  const bits = s.places.map(p => esc(SHORT[p.name] || p.name) + (p.n > 1 ? ` ×${p.n}` : ''));
+  if (s.kills) bits.push(plural(s.kills, 'kill'));
+  if (s.multi) bits.push(plural(s.multi, 'multi-kill'));
+  if (s.bosses) bits.push(plural(s.bosses, 'boss', 'bosses'));
+  return bits.join(' · ');
+}
+function metaLine(len, clips, tags) {
+  return [fmtLen(len), clips ? plural(clips, 'clip') : '', tags ? `<span class="tags">${plural(tags, 'tag')}</span>` : '']
+    .filter(Boolean).join(' · ');
+}
+function expiry(x) {  // the recorder deletes the oldest sessions when the folder is full: say when this one goes
+  const d = state.disk;
+  if (!d || !d.rate || x.room == null) return '';
+  const h = x.room / d.rate;
+  if (h >= 12) return '';
+  return `<div class="w">${h < 0.5 ? 'Deleted as soon as the recorder needs room' : `Deleted after about ${Math.round(h)} h more play`}</div>`;
+}
+function item(cls, key, html, onclick) {
+  const b = document.createElement('button');
+  b.className = 'item ' + cls; b.type = 'button'; b.dataset.key = key; b.innerHTML = html;
+  if (onclick) b.onclick = onclick; else b.disabled = true;
+  return b;
+}
+function setSide(mode) {
+  sideMode = mode;
+  $('viewSessions').hidden = mode !== 'sessions';
+  $('viewMoments').hidden = mode !== 'moments';
+}
+function renderSide() {
+  const sig = JSON.stringify([state, cur]);
+  if (sig === renderSide.sig) return;
+  renderSide.sig = sig;
+  const focused = document.activeElement && document.activeElement.dataset ? document.activeElement.dataset.key : null;
+  $('inbox').textContent = state.inbox || '';
+  $('splitbox').hidden = !state.live;
+  const d = state.disk, gb = b => Math.round(b / 2 ** 30);
+  $('disk').textContent = !d ? '' : `${gb(d.used)} of ${gb(d.cap)} GB used` +
+    (d.rate ? ` · room for about ${Math.max(0, Math.round((d.cap - d.used) / d.rate))} h of play` : '');
+  const clipsOf = (name, part) => state.clips.filter(c => c.session === name && (part == null || (c.part || 0) === part)).length;
+  const s = $('sessions');
+  s.innerHTML = state.sessions.length ? '' : '<div class="empty">Nothing yet. Sessions appear here as soon as WoW starts.</div>';
+  for (const x of state.sessions) {
+    const at0 = startDate(x.name), title = `${day(at0)} · ${clock(at0)}`;
+    if (x.kind === 'pending') {
+      s.appendChild(item('', 's:' + x.name, `<div class="t">${title} <span class="badge wait">SAVING</span></div>`));
+    } else if (x.parts.length <= 1) {
+      const p = x.parts[0] || { live: x.live };
+      const sum = summaryText(p.summary);
+      s.appendChild(item(isCur(x.name, 0) ? 'on' : '', `s:${x.name}:0`,
+        `<div class="t">${title} ${p.live ? LIVE : ''}</div><div class="m">${metaLine(x.duration, clipsOf(x.name), x.tags)}</div>` +
+        (sum ? `<div class="s">${sum}</div>` : '') + expiry(x),
+        () => openPart(x.name, 0)));
+    } else {
+      const g = document.createElement('div');
+      g.className = 'group';
+      g.innerHTML = `<div class="t">${title}<span>${x.parts.length} parts · ${fmtLen(x.duration)}</span></div>` + expiry(x);
+      s.appendChild(g);
+      for (const p of [...x.parts].reverse()) {
+        const at = new Date(at0.getTime() + p.offset * 1000), sum = summaryText(p.summary);
+        s.appendChild(item('sub' + (isCur(x.name, p.part) ? ' on' : ''), `s:${x.name}:${p.part}`,
+          `<div class="t">Part ${p.part + 1} · ${clock(at)} ${p.live ? LIVE : ''}</div><div class="m">${metaLine(p.duration, clipsOf(x.name, p.part), p.tags)}</div>` +
+          (sum ? `<div class="s">${sum}</div>` : ''),
+          () => openPart(x.name, p.part)));
+      }
+    }
+  }
+  const c = $('clips');
+  c.innerHTML = state.clips.length ? '' : '<div class="empty">None yet. A clip you export shows up here and in the inbox.</div>';
+  for (const x of state.clips.slice(0, 30)) {
+    const a = document.createElement('a');
+    a.className = 'item clip'; a.href = '/clip/' + encodeURIComponent(x.file); a.target = '_blank'; a.dataset.key = 'c:' + x.file;
+    const kills = (x.events || []).filter(e => e.kind === 'kill').length;
+    a.innerHTML = `<div class="t"></div><div class="m">${fmtClip(x.end - x.start)} long${kills ? ` · ${plural(kills, 'kill')}` : ''}</div>` + (x.note ? '<div class="n"></div>' : '');
+    a.querySelector('.t').textContent = x.file;
+    if (x.note) a.querySelector('.n').textContent = x.note;
+    c.appendChild(a);
+  }
+  // the open part, above its moments
+  const x = cur && state.sessions.find(s => s.name === cur.name);
+  if (x) {
+    const p = x.parts.find(p => p.part === cur.part) || x.parts[0] || {};
+    const at0 = startDate(x.name), at = new Date(at0.getTime() + (p.offset || 0) * 1000);
+    $('openTitle').innerHTML = `${day(at0)} · ${x.parts.length > 1 ? `Part ${p.part + 1} · ` : ''}${clock(at)} ${p.live ? LIVE : ''}`;
+    $('openMeta').innerHTML = [fmtLen(p.duration), summaryText(p.summary)].filter(Boolean).join(' · ');
+  }
+  if (focused) { const el = document.querySelector(`[data-key="${CSS.escape(focused)}"]`); if (el) el.focus(); }
+}
+let booted = false, clipSig = '';
+async function refreshList() {
+  try { state = await api('/api/state'); } catch (e) { return; }
+  renderSide();
+  if (!booted) { booted = true; boot(); }
+  const sig = JSON.stringify(state.clips.map(c => [c.file, c.start, c.end]));
+  if (sig !== clipSig) { clipSig = sig; if (cur && dur) { drawMarks(); renderMoments(); } }
+  // keep the open part's piece list current while it records (and notice when a split closes it)
+  if (cur && info && info.live) refreshInfo();
+}
+function boot() {  // first list: reopen what the address says, or go straight to what is being recorded
+  const h = new URLSearchParams(location.hash.slice(1)), name = h.get('s');
+  const pair = k => (h.get(k) || '').split('-').map(x => x === '' ? null : +x);
+  if (name && state.sessions.some(x => x.name === name && x.kind !== 'pending')) {
+    return openPart(name, +h.get('p') || 0, { restore: { t: +h.get('t') || 0, v: h.get('v') ? pair('v') : null, c: h.get('c') ? pair('c') : null } });
+  }
+  const x = state.live && state.sessions.find(x => x.name === state.live), p = x && x.parts.find(p => p.live);
+  if (p) openPart(x.name, p.part, { focusName: true });
+}
+function saveHash() {  // session, playhead, zoom and clip in the address, so a reload comes back to them
+  clearTimeout(saveHash.h);
+  saveHash.h = setTimeout(() => {
+    if (!cur) return;
+    const p = new URLSearchParams({ s: cur.name, p: cur.part, t: (v.currentTime || 0).toFixed(2) });
+    if (isZoomed()) p.set('v', `${view.a.toFixed(1)}-${view.b.toFixed(1)}`);
+    if (sel.a != null) p.set('c', `${sel.a.toFixed(3)}-${sel.b != null ? sel.b.toFixed(3) : ''}`);
+    history.replaceState(null, '', '#' + p);
+  }, 300);
+}
+async function refreshInfo() {
+  const want = cur;
+  try {
+    const i = await api(`/api/part?name=${encodeURIComponent(want.name)}&part=${want.part}`);
+    if (!isCur(want.name, want.part)) return;
+    info = i; $('now').hidden = !info.live; setDur(info.duration); drawTiles();
+  } catch (e) {}
+  loadEvents();
+}
+async function loadEvents() {
+  const want = cur;
+  try {
+    const r = await api(`/api/timeline?name=${encodeURIComponent(want.name)}&part=${want.part}`);
+    if (!isCur(want.name, want.part)) return;
+    // action lane scale: 98th percentile of the busy seconds, so one huge spike doesn't flatten the rest
+    const p98 = a => { const s = a.filter(x => x > 0).sort((x, y) => x - y); return s[Math.floor(s.length * .98)] || 1; };
+    r.norm = { out: p98(r.heat.out), in: p98(r.heat.in) };
+    tl = r;
+    events = [...r.moments, ...r.tags.map(t => ({ t, kind: 'tag' }))].sort((a, b) => a.t - b.t);
+    drawMarks(); renderChips(); renderMoments(); draw();
+  } catch (e) {}
+}
+
+// ---------- sidebar: moments of the open part ----------
+const KINDS = [['kill', 'Kills'], ['tag', 'Tags'], ['boss', 'Bosses'], ['death', 'Deaths'], ['big', 'Big hits'], ['interrupt', 'Interrupts']];
+let kindsOn = ['kill', 'tag', 'boss'];
+try { const k = JSON.parse(localStorage.getItem('clipdesk.kinds')); if (Array.isArray(k)) kindsOn = k; } catch (e) {}
+function renderChips() {
+  const box = $('chips');
+  box.innerHTML = '';
+  for (const [k, label] of KINDS) {
+    const n = events.filter(e => e.kind === k).length, b = document.createElement('button');
+    b.className = 'chip'; b.type = 'button'; b.dataset.key = 'chip:' + k; b.disabled = !n;
+    b.setAttribute('aria-pressed', kindsOn.includes(k));
+    b.innerHTML = `<i class="dot ${k}"></i>${label}<span class="n">${n}</span>`;
+    b.onclick = () => {
+      kindsOn = kindsOn.includes(k) ? kindsOn.filter(x => x !== k) : [...kindsOn, k];
+      try { localStorage.setItem('clipdesk.kinds', JSON.stringify(kindsOn)); } catch (e) {}
+      renderChips(); renderMoments();
+    };
+    box.appendChild(b);
+  }
+}
+const thumbLoader = new IntersectionObserver(es => {
+  for (const x of es) if (x.isIntersecting) { x.target.src = x.target.dataset.src; thumbLoader.unobserve(x.target); }
+}, { root: $('moments'), rootMargin: '300px' });
+function renderMoments() {
+  const box = $('moments'), saved = bands();
+  const isSaved = e => saved.some(b => b.a - 1 <= e.t && e.t <= b.b + 1);
+  shown = events.filter(e => kindsOn.includes(e.kind) && e.t <= dur + 1);
+  const sig = JSON.stringify([cur, !!tl, shown.map(e => [e.t, e.kind, isSaved(e)])]);
+  if (sig === renderMoments.sig) return;
+  renderMoments.sig = sig;
+  thumbLoader.disconnect();
+  box.innerHTML = '';
+  markCurrent.i = -2;
+  if (!tl) { box.innerHTML = '<div class="empty">Reading the combat log…</div>'; return; }
+  if (!shown.length) {
+    const names = { kill: ['kill', 'kills'], tag: ['tag', 'tags'], boss: ['boss', 'bosses'], death: ['death', 'deaths'],
+      big: ['big hit', 'big hits'], interrupt: ['interrupt', 'interrupts'] };
+    const other = KINDS.filter(([k]) => !kindsOn.includes(k)).map(([k]) => [k, events.filter(e => e.kind === k).length]).filter(x => x[1]);
+    const picked = KINDS.filter(([k]) => kindsOn.includes(k)).map(([k]) => names[k][1]);
+    box.innerHTML = `<div class="empty">${picked.length ? `No ${esc(picked.join(', ').replace(/, ([^,]*)$/, ' or $1'))} in this recording.` : 'No kind is picked.'} ` +
+      (other.length ? `It has ${other.map(([k, n]) => plural(n, ...names[k])).join(', ')}: turn them on above.`
+        : 'Scrub the strip to look around, and tag plays in game with Alt+F12 next time.') + '</div>';
+    return;
+  }
+  let last;
+  shown.forEach((e, i) => {
+    const s = tl.location.find(s => s.a <= e.t && e.t <= s.b) || null;
+    if (s !== last) {
+      last = s;
+      const g = document.createElement('button');
+      g.className = 'mgroup'; g.type = 'button'; g.dataset.key = 'g:' + (s ? s.a : 'none') + ':' + i;
+      g.innerHTML = s ? `<span class="t">${esc(s.name)}</span><span class="m">${clockAt(s.a, false)} · ${fmtLen(s.b - s.a)}</span>`
+        : '<span class="t">Between zones</span>';
+      if (s) { g.title = 'Zoom the strip to this stretch'; g.onclick = () => zoomToSpan(s); } else g.disabled = true;
+      box.appendChild(g);
+    }
+    const r = document.createElement('button'), k = pieceAt(e.t);
+    r.className = 'mrow'; r.type = 'button'; r.dataset.i = i; r.dataset.key = `m:${e.kind}:${e.t}`;
+    r.innerHTML = `<img alt="" src="data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw=="><span>` +
+      `<span class="mt">${clockAt(e.t)}</span><span class="mx"><i class="dot ${e.kind}${e.multi ? ' multi' : ''}"></i>${esc(evText(e, true))}</span>` +
+      (isSaved(e) ? '<span class="ms">Already a clip</span>' : '') + '</span>';
+    r.onclick = () => gotoMoment(e);
+    if (k >= 0) { const im = r.firstChild; im.dataset.src = thumbUrl(k); thumbLoader.observe(im); }
+    box.appendChild(r);
+  });
+  markCurrent();
+}
+function markCurrent(scroll) {  // light up the row the playhead is on (from its lead-in to 10 s after it)
+  const now = v.currentTime || 0;
+  let idx = -1;
+  for (let i = 0; i < shown.length; i++) if (shown[i].t - leadOf(shown[i]) - 0.3 <= now && now <= shown[i].t + 10) idx = i;
+  if (idx === markCurrent.i && !scroll) return;
+  markCurrent.i = idx;
+  const box = $('moments');
+  for (const r of box.querySelectorAll('.mrow.now')) { r.classList.remove('now'); r.removeAttribute('aria-current'); }
+  const row = idx >= 0 && box.querySelector(`.mrow[data-i="${idx}"]`);
+  if (row) { row.classList.add('now'); row.setAttribute('aria-current', 'true'); if (scroll) row.scrollIntoView({ block: 'nearest' }); }
+}
+
+// ---------- player ----------
+function setDur(d) {
+  if (!d || !isFinite(d) || Math.abs(d - dur) < 0.01) return;
+  const atEnd = view.b >= dur - 0.5, full = view.a < 0.01 && atEnd, grow = d - dur;
+  dur = d;
+  if (full) view.b = d;
+  else if (atEnd && grow > 0) { view.a += grow; view.b += grow; }  // zoomed in on the live end: follow it
+  draw(); drawTiles();
+}
+async function openPart(name, part, opt = {}) {
+  if (isCur(name, part)) return setSide('moments');  // already open: only bring its moments back
+  cur = { name, part };
+  setSide('moments'); renderSide();
+  if (hls) { hls.destroy(); hls = null; }
+  v.removeAttribute('src'); v.load();
+  $('msg').hidden = false; $('msg').textContent = 'Loading…';
+  dur = 0; info = null; sel = { a: null, b: null }; view = { a: 0, b: 0 }; stopAt = null; events = []; tl = null; shown = [];
+  selUndo.length = selRedo.length = 0;
+  $('tiles').innerHTML = ''; $('ruler').innerHTML = ''; $('marks').innerHTML = ''; $('tl').innerHTML = ''; $('ovMarks').innerHTML = '';
+  renderChips(); renderMoments(); draw();
+  let i;
+  try { i = await api(`/api/part?name=${encodeURIComponent(name)}&part=${part}`); }
+  catch (e) { if (isCur(name, part)) { cur = null; setSide('sessions'); renderSide(); $('msg').textContent = e.message; } return; }
+  if (!isCur(name, part)) return;
+  info = i; dur = info.duration || 0; view = { a: 0, b: dur };
+  const clamp = t => Math.min(dur, Math.max(0, t));
+  let startAt = 0;
+  if (opt.restore) {
+    const r = opt.restore;
+    if (r.v && r.v[1] > r.v[0]) view = { a: clamp(r.v[0]), b: clamp(r.v[1]) };
+    if (view.b - view.a < 5) view = { a: 0, b: dur };
+    if (r.c && r.c[0] != null) sel = { a: clamp(r.c[0]), b: r.c[1] != null && r.c[1] > r.c[0] ? (info.live ? r.c[1] : clamp(r.c[1])) : null };
+    startAt = clamp(r.t);
+  } else if (info.live) {
+    // opened while WoW records, most often right after a play: the last 30 s up to now are the clip.
+    // "now" can be a few seconds past what is on disk; the export waits for the recorder to catch up.
+    const now = info.t0 ? Date.now() / 1000 - info.t0 : dur, b = Math.max(dur, Math.min(now, dur + 8));
+    sel = { a: Math.max(0, b - 30), b };
+    view = { a: Math.max(0, dur - 120), b: dur };
+    startAt = Math.max(0, Math.min(sel.a, dur - 1));
+  }
+  $('now').hidden = !info.live;
+  drawTiles(); draw(); loadEvents(); saveHash();
+  v.addEventListener('loadedmetadata', () => {
+    if (isFinite(v.duration) && !hls) setDur(v.duration);
+    if (!hls) v.currentTime = startAt;
+    $('msg').hidden = true; draw();
+  }, { once: true });
+  if (info.url.endsWith('.m3u8') && window.Hls && Hls.isSupported()) {
+    hls = new Hls({ startPosition: startAt, backBufferLength: 120 });
+    hls.on(Hls.Events.LEVEL_LOADED, (e, d) => setDur(d.details.totalduration));
+    hls.on(Hls.Events.LEVEL_UPDATED, (e, d) => setDur(d.details.totalduration));
+    hls.on(Hls.Events.ERROR, (e, d) => {
+      if (!d.fatal) return;
+      if (d.type === Hls.ErrorTypes.NETWORK_ERROR) hls.startLoad();
+      else if (d.type === Hls.ErrorTypes.MEDIA_ERROR) hls.recoverMediaError();
+      else { $('msg').hidden = false; $('msg').textContent = 'Could not play this: ' + d.details; }
+    });
+    hls.loadSource(info.url);
+    hls.attachMedia(v);
+  } else {
+    v.src = info.url;
+  }
+  if (opt.focusName) $('label').focus();
+}
+v.addEventListener('durationchange', () => { if (isFinite(v.duration) && !hls) setDur(v.duration); });
+v.addEventListener('error', () => { if (!hls && cur) { $('msg').hidden = false; $('msg').textContent = 'This browser could not play the video.'; } });
+const togglePlay = () => { if (!dur) return; if (v.paused) { const p = v.play(); if (p) p.catch(() => {}); } else v.pause(); };
+v.addEventListener('click', togglePlay);
+
+// ---------- strip ----------
+const strip = $('strip');
+const span = () => Math.max(0.001, view.b - view.a);
+const toPct = t => (t - view.a) / span() * 100;
+const timeAt = clientX => {
+  const r = strip.getBoundingClientRect();
+  return view.a + Math.min(1, Math.max(0, (clientX - r.left) / r.width)) * span();
+};
+function pieceAt(t) {  // index into info.starts of the piece holding time t
+  if (!info) return -1;
+  const s = info.starts; let lo = 0, hi = s.length - 1;
+  if (hi < 0) return -1;
+  while (lo < hi) { const mid = (lo + hi + 1) >> 1; if (s[mid] <= t) lo = mid; else hi = mid - 1; }
+  return lo;
+}
+const thumbUrl = k => `/t/${encodeURIComponent(cur.name)}/${info.first + k}.jpg`;
+
+function drawTiles() {
+  const box = $('tiles'), r = $('ruler');
+  if (!info || !dur) { box.innerHTML = ''; r.innerHTML = ''; return; }
+  const w = strip.clientWidth, h = strip.clientHeight, tileW = Math.round(h * 16 / 9);
+  const pxPerSec = w / span(), want = [];
+  const pieceW = i => ((info.starts[i + 1] ?? dur) - info.starts[i]) * pxPerSec;
+  const first = Math.max(0, pieceAt(view.a));
+  if (info.starts.length && pieceW(first) >= tileW) {
+    // zoomed in: one tile per piece, where the piece is
+    for (let k = first; k < info.starts.length && info.starts[k] < view.b; k++) {
+      want.push({ k, x: (info.starts[k] - view.a) * pxPerSec, w: pieceW(k) });
+    }
+  } else {
+    // zoomed out: evenly spaced tiles, each showing the piece under its middle
+    const n = Math.ceil(w / tileW);
+    for (let i = 0; i < n; i++) {
+      const k = pieceAt(view.a + (i + .5) * tileW / pxPerSec);
+      if (k >= 0) want.push({ k, x: i * tileW, w: tileW });
+    }
+  }
+  while (box.children.length > want.length) box.lastChild.remove();
+  while (box.children.length < want.length) { const im = document.createElement('img'); im.alt = ''; box.appendChild(im); }
+  want.forEach((t, i) => {
+    const im = box.children[i], url = thumbUrl(t.k);
+    if (im.dataset.u !== url) { im.dataset.u = url; im.src = url; }
+    im.style.left = t.x + 'px'; im.style.width = Math.ceil(t.w) + 'px';
+  });
+  // ruler: clock times, on round minutes or seconds of the day
+  const steps = [1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 900, 1800, 3600, 7200];
+  const step = steps.find(s => s * pxPerSec >= 76) || 7200;
+  let t = Math.ceil(view.a / step) * step;
+  if (info.t0) {
+    const d = new Date(info.t0 * 1000), sod = d.getHours() * 3600 + d.getMinutes() * 60 + d.getSeconds() + d.getMilliseconds() / 1000;
+    t = Math.ceil((sod + view.a) / step) * step - sod;
+  }
+  r.innerHTML = '';
+  for (; t <= view.b; t += step) {
+    if ((t - view.a) * pxPerSec > w - 50) break;  // a label here would be cut by the edge
+    const sp = document.createElement('span');
+    sp.style.left = toPct(t) + '%'; sp.textContent = clockAt(t, step < 60);
+    r.appendChild(sp);
+  }
+  drawMarks();
+}
+const MULTI = { 2: 'Double kill', 3: 'Triple kill', 4: 'Quadra kill', 5: 'Penta kill' };
+const num = x => x >= 1e6 ? (x / 1e6).toFixed(1) + 'M' : x >= 1e3 ? (x / 1e3).toFixed(1) + 'k' : String(Math.round(x));
+function evText(e, short) {
+  if (e.kind === 'kill') return e.multi ? `${MULTI[e.multi] || e.multi + ' kills'}: ${e.who}` : `Killed ${e.who}`;
+  if (e.kind === 'mob') return `Killed ${e.who}`;
+  if (e.kind === 'death') return 'You died';
+  if (e.kind === 'boss') return `Boss down: ${e.who}`;
+  if (e.kind === 'hk') return `Honor kill: ${e.who}`;
+  if (e.kind === 'interrupt') return `Interrupted ${e.who}'s ${e.spell}`;
+  if (e.kind === 'big') return `Big hit: ${e.who} ${num(e.amount)}`;
+  if (e.kind === 'tag') return short ? 'Your tag' : 'Your tag (the play is just before it)';
+  return `Entered ${e.who}`;
+}
+
+// ---------- game timeline ----------
+const KIND = { world: 'open world', bg: 'battleground', arena: 'arena', instance: 'dungeon' };
+const MOMENT_ORDER = ['mob', 'hk', 'interrupt', 'big', 'death', 'kill', 'tag'];  // later ones draw on top
+function drawTimeline() {
+  const box = $('tl');
+  box.innerHTML = '';
+  if (!tl || !dur) return;
+  const W = strip.clientWidth;
+  const lane = (key, label, cls = '') => {
+    const row = document.createElement('div'), l = document.createElement('div');
+    row.className = 'lanerow'; row.innerHTML = `<span class="lanelabel">${label}</span>`;
+    l.className = 'lane ' + cls; l.dataset.lane = key;
+    row.appendChild(l); box.appendChild(row);
+    return l;
+  };
+  const spans = (l, list, cls, text) => {
+    for (const s of list) {
+      if (s.b < view.a || s.a > view.b) continue;
+      const a = Math.max(0, toPct(s.a)), b = Math.min(100, toPct(s.b)), d = document.createElement('div');
+      d.className = 'sp ' + cls(s);
+      d.style.left = a + '%'; d.style.width = Math.max(.15, b - a) + '%';
+      if ((b - a) / 100 * W > 36) d.textContent = text(s);
+      l.appendChild(d);
+    }
+  };
+  if (tl.location.length || tl.loading.length) {
+    const l = lane('loc', 'Where');
+    spans(l, tl.location, s => s.kind, s => s.name);
+    spans(l, tl.loading, () => 'loading', () => '');
+  }
+  if (tl.fights.length) spans(lane('fights', 'Bosses'), tl.fights, s => 'boss' + (s.ok ? '' : ' wipe'), s => s.name);
+  if (tl.group.length) spans(lane('group', 'Group'), tl.group, s => 'group' + (s.raid > 5 ? ' raid' : ''), s => s.label);
+
+  // action: your damage + healing above the line (gold), damage taken below (red), loudest second per pixel
+  const l = lane('heat', 'Action', 'heat'), c = document.createElement('canvas'), H = 30, mid = 17;
+  const dpr = window.devicePixelRatio || 1;
+  c.width = W * dpr; c.height = H * dpr; l.prepend(c);
+  const g = c.getContext('2d'); g.scale(dpr, dpr);
+  g.fillStyle = '#2a2c31'; g.fillRect(0, mid, W, 1);
+  const out = tl.heat.out, inc = tl.heat.in, spp = span() / W;
+  for (let x = 0; x < W; x++) {
+    const i0 = Math.max(0, Math.floor(view.a + x * spp)), i1 = Math.min(out.length, Math.max(i0 + 1, Math.ceil(view.a + (x + 1) * spp)));
+    let o = 0, n = 0;
+    for (let i = i0; i < i1; i++) { if (out[i] > o) o = out[i]; if (inc[i] > n) n = inc[i]; }
+    if (o) { const h = Math.max(1, Math.sqrt(Math.min(1, o / tl.norm.out)) * (mid - 1)); g.fillStyle = '#e8b04a'; g.fillRect(x, mid - h, 1, h); }
+    if (n) { const h = Math.max(1, Math.sqrt(Math.min(1, n / tl.norm.in)) * (H - mid - 2)); g.fillStyle = '#e5484d'; g.fillRect(x, mid + 1, 1, h); }
+  }
+
+  const m = lane('mom', 'Moments');
+  const here = events.filter(e => MOMENT_ORDER.includes(e.kind) && e.t >= view.a && e.t <= view.b)
+    .sort((a, b) => MOMENT_ORDER.indexOf(a.kind) - MOMENT_ORDER.indexOf(b.kind));
+  for (const e of here) {
+    const d = document.createElement('div');
+    d.className = 'mo ' + e.kind + (e.multi ? ' multi' : ''); d.style.left = toPct(e.t) + '%';
+    m.appendChild(d);
+  }
+}
+function laneTip(key, t) {
+  const at = list => list.find(s => s.a <= t && t <= s.b);
+  if (key === 'loc') {
+    if (at(tl.loading)) return 'Loading screen';
+    const s = at(tl.location);
+    return s ? `${s.name} · ${KIND[s.kind]} · ${fmtLen(s.b - s.a)}` : 'Not in the world (logged out, character select)';
+  }
+  if (key === 'fights') { const s = at(tl.fights); return s ? `${s.name} · ${s.ok ? 'killed' : s.ok === false ? 'wipe' : 'pulled'} in ${fmtShort(s.b - s.a)}` : ''; }
+  if (key === 'group') { const s = at(tl.group); return s ? s.label : 'Solo'; }
+  if (key === 'heat') {
+    const i = Math.floor(t), avg = a => a.slice(Math.max(0, i - 2), i + 3).reduce((x, y) => x + y, 0) / 5;
+    return `Out ${num(avg(tl.heat.out))}/s · taken ${num(avg(tl.heat.in))}/s`;
+  }
+  const e = eventNear(t, true);
+  return e ? evText(e) : '';
+}
+function zoomToSpan(s) { const pad = Math.max(2, (s.b - s.a) * .03); setView(s.a - pad, s.b + pad); seek(s.a); }
+const tlBox = $('tl');
+tlBox.addEventListener('pointermove', e => {
+  const l = e.target.closest('.lane');
+  if (l && tl && dur) peekAt(e.clientX, laneTip(l.dataset.lane, timeAt(e.clientX)));
+});
+tlBox.addEventListener('pointerleave', () => { $('peek').hidden = true; $('hoverline').hidden = true; });
+tlBox.addEventListener('click', e => {
+  const l = e.target.closest('.lane');
+  if (!l || !tl || !dur) return;
+  const t = timeAt(e.clientX), key = l.dataset.lane;
+  const list = { loc: tl.location, fights: tl.fights, group: tl.group }[key];
+  const s = list && list.find(s => s.a <= t && t <= s.b);
+  if (s) return zoomToSpan(s);
+  const ev = key === 'mom' && eventNear(t, true);
+  if (ev) gotoMoment(ev); else seek(t);
+});
+
+function bands() {  // exported clips that lie in the open part, in seconds into the part
+  if (!cur || !info || !dur) return [];
+  const out = [];
+  for (const c of state.clips) {
+    if (c.session !== cur.name) continue;
+    let a;
+    if (c.session_time != null) a = c.session_time - (info.offset || 0);
+    else if ((c.part || 0) === cur.part) a = c.start;
+    else continue;
+    const b = a + (c.end - c.start);
+    if (b > 0 && a < dur) out.push({ a, b, name: c.file.replace(/^\d{4}-\d\d-\d\d_/, '').replace(/\.mp4$/, '') });
+  }
+  return out;
+}
+function drawMarks() {
+  drawTimeline();
+  const box = $('marks'), saved = bands();
+  box.innerHTML = '';
+  if (dur) {
+    for (const c of saved) {
+      if (c.b < view.a || c.a > view.b) continue;
+      const d = document.createElement('div'), a = Math.max(0, toPct(c.a)), b = Math.min(100, toPct(c.b));
+      d.className = 'done'; d.style.left = a + '%'; d.style.width = (b - a) + '%';
+      if ((b - a) / 100 * strip.clientWidth > 70) { const s = document.createElement('span'); s.textContent = 'clip: ' + c.name; d.appendChild(s); }
+      box.appendChild(d);
+    }
+    for (const e of events) {
+      if (e.kind !== 'tag' || e.t < view.a || e.t > view.b) continue;
+      const f = document.createElement('div');
+      f.className = 'flag'; f.style.left = toPct(e.t) + '%';
+      box.appendChild(f);
+    }
+  }
+  const ov = $('ovMarks');
+  ov.innerHTML = '';
+  if (dur) {
+    for (const e of events) {
+      if (!['tag', 'kill', 'death', 'boss', 'zone'].includes(e.kind) || e.t > dur) continue;
+      const m = document.createElement('div');
+      m.className = 'ovm ' + e.kind; m.style.left = e.t / dur * 100 + '%';
+      ov.appendChild(m);
+    }
+    for (const c of saved) {
+      const m = document.createElement('div');
+      m.className = 'ovdone'; m.style.left = Math.max(0, c.a) / dur * 100 + '%'; m.style.width = (Math.min(dur, c.b) - Math.max(0, c.a)) / dur * 100 + '%';
+      ov.appendChild(m);
+    }
+  }
+}
+function drawOverview() {
+  const d = dur || 1, zoomed = isZoomed();
+  $('ov').classList.toggle('full', !zoomed);
+  strip.classList.toggle('zoomed', zoomed);
+  Object.assign($('ovWin').style, { left: view.a / d * 100 + '%', width: span() / d * 100 + '%' });
+  $('ovHead').style.left = Math.min(100, (v.currentTime || 0) / d * 100) + '%';
+  const has = sel.a != null && sel.b != null, lone = sel.a != null && sel.b == null;
+  $('ovSel').hidden = !has;
+  if (has) Object.assign($('ovSel').style, { left: sel.a / d * 100 + '%', width: Math.max(.2, (Math.min(sel.b, d) - sel.a) / d * 100) + '%' });
+  $('ovStart').hidden = !lone;
+  if (lone) $('ovStart').style.left = sel.a / d * 100 + '%';
+  const whole = cur && (state.sessions.find(s => s.name === cur.name) || { parts: [] }).parts.length > 1 ? 'part' : 'session';
+  $('zoomhint').textContent = !dur ? '' : zoomed ? `${fmtSpan(span())} shown` : `Whole ${whole} shown · wheel on the strip to zoom`;
+  $('showAll').hidden = !zoomed;
+}
+const LEAD = 6;      // a jump lands this many seconds before the moment, to see the build-up
+const TAG_LEAD = 20; // a tag is pressed after the play, so land well before it
+const leadOf = e => e.kind === 'tag' ? TAG_LEAD : LEAD;
+function gotoMoment(e) {  // show a moment: zoom the strip to 2 minutes around it and play from just before
+  const t = Math.max(0, e.t - leadOf(e));
+  if (span() > 600) setView(e.t - 60, e.t + 60);
+  else if (t < view.a || e.t > view.b) setView(e.t - span() / 2, e.t + span() / 2);
+  stopAt = null;
+  seek(t);
+  const p = v.play(); if (p) p.catch(() => {});
+  caption(`${clockAt(e.t)} · ${evText(e)}`);
+  markCurrent(true);
+}
+function jumpEvent(dir) {
+  if (!shown.length) return toast(events.length ? 'No moment of the kinds picked in the list. Turn on more kinds there.' : 'The combat log has nothing for this recording.');
+  const now = v.currentTime;
+  const e = dir > 0 ? shown.find(e => e.t - leadOf(e) > now + 0.5) : [...shown].reverse().find(e => e.t - leadOf(e) < now - 0.5);
+  if (!e) return toast(dir > 0 ? 'No more moments after this point.' : 'No moments before this point.');
+  gotoMoment(e);
+}
+// the mark under the mouse: the one drawn on top among those the pointer touches, else the nearest within 6 px
+const HALF = { kill: 5, death: 6, big: 4, interrupt: 3.5, tag: 3, hk: 1.5, mob: 1.5, boss: 3, zone: 3 };
+const TOP = ['zone', 'boss', ...MOMENT_ORDER];
+function eventNear(t, laneOnly) {
+  const pps = strip.clientWidth / span();
+  let hit = null, hitRank = -Infinity, near = null, nearD = 6;
+  for (const e of events) {
+    if (laneOnly && !MOMENT_ORDER.includes(e.kind)) continue;
+    const d = Math.abs(e.t - t) * pps;
+    if (d > 6) continue;
+    const rank = TOP.indexOf(e.kind) * 100 - d;
+    if (d <= HALF[e.kind] + 1 && rank > hitRank) { hit = e; hitRank = rank; }
+    if (d <= nearD) { near = e; nearD = d; }
+  }
+  return hit || near;
+}
+function draw() {
+  const ct = v.currentTime || 0, has = sel.a != null && sel.b != null, lone = sel.a != null && sel.b == null;
+  $('head').style.left = toPct(ct) + '%';
+  $('head').hidden = !dur || ct < view.a || ct > view.b;
+  $('timeNow').textContent = dur ? clockAt(ct) : '–';
+  $('timeEl').textContent = dur ? `${fmt(ct, 2)} / ${fmt(dur)}` : '';
+  const inView = has && sel.b > view.a && sel.a < view.b;  // a clip elsewhere must not dim the whole strip
+  for (const id of ['sel', 'hIn', 'hOut']) $(id).hidden = !has;
+  $('dimL').hidden = $('dimR').hidden = !inView;
+  if (has) {
+    const a = toPct(sel.a), b = toPct(sel.b);
+    Object.assign($('sel').style, { left: a + '%', width: Math.max(0, b - a) + '%' });
+    Object.assign($('dimL').style, { left: '0', width: Math.max(0, Math.min(100, a)) + '%' });
+    Object.assign($('dimR').style, { left: Math.min(100, Math.max(0, b)) + '%', right: '0' });
+    $('hIn').style.left = a + '%'; $('hOut').style.left = b + '%';
+  }
+  $('startmark').hidden = !lone || sel.a < view.a || sel.a > view.b;
+  if (lone) $('startmark').style.left = toPct(sel.a) + '%';
+  const r = $('range');
+  r.classList.toggle('has', has);
+  if (!dur) r.textContent = '';
+  else if (has) r.innerHTML = `Clip ${clockAt(sel.a)} → ${clockAt(sel.b)} · <b>${fmtClip(sel.b - sel.a)}</b>`;
+  else r.textContent = lone ? `Start ${clockAt(sel.a)} · now set the end (O)` : 'No clip yet · press I at the start, O at the end';
+  for (const id of ['play', 'setIn', 'setOut', 'last30', 'zoom']) $(id).disabled = !dur;
+  $('playSel').disabled = !has;
+  $('export').disabled = !has || exporting;
+  $('clipTag').hidden = !events.some(e => e.kind === 'tag');
+  $('playLabel').textContent = v.paused ? 'Play' : 'Pause';
+  drawOverview();
+  markCurrent();
+}
+function setView(a, b) {
+  if (!dur) return;
+  const s = Math.min(dur, Math.max(5, b - a));
+  a = Math.min(Math.max(0, a), Math.max(0, dur - s));
+  view = { a, b: a + s };
+  draw(); drawTiles(); saveHash();
+}
+v.addEventListener('timeupdate', () => {
+  if (stopAt != null && v.currentTime >= stopAt) { v.pause(); stopAt = null; }
+  // playing past the right edge of a zoomed strip turns the page
+  if (!v.paused && !drag && v.currentTime > view.b && view.b < dur - 0.5) setView(v.currentTime - span() * .1, v.currentTime + span() * .9);
+  draw();
+});
+v.addEventListener('play', draw); v.addEventListener('pause', () => { draw(); saveHash(); });
+setInterval(() => { if (!v.paused) draw(); }, 100);
+window.addEventListener('resize', () => { drawTiles(); draw(); });
+
+function wheelZoom(e) {
+  if (!dur) return;
+  e.preventDefault();
+  const scale = e.deltaMode ? 40 : 1;  // line-based wheels
+  const horiz = e.shiftKey ? (e.deltaY || e.deltaX) : (Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : 0);
+  if (horiz) {
+    const dt = horiz * scale / strip.clientWidth * span();
+    setView(view.a + dt, view.b + dt);
+  } else {
+    const t = timeAt(e.clientX), f = Math.exp(e.deltaY * scale * 0.004);  // a notch is a third in or out
+    const s = Math.min(dur, Math.max(5, span() * f)), frac = (t - view.a) / span();
+    setView(t - frac * s, t - frac * s + s);
+  }
+  peekAt(e.clientX);
+}
+strip.addEventListener('wheel', wheelZoom, { passive: false });
+tlBox.addEventListener('wheel', wheelZoom, { passive: false });
+
+strip.addEventListener('pointerdown', e => {
+  if (!dur || e.button !== 0) return;
+  strip.setPointerCapture(e.pointerId);
+  const which = e.target === $('hIn') ? 'a' : e.target === $('hOut') ? 'b' : null;
+  if (which) { pushSel(); drag = { which, off: timeAt(e.clientX) - sel[which] }; }  // the edge stays under the grip
+  else { drag = { which: 'seek' }; move(e); }
+});
+strip.addEventListener('pointermove', e => { if (drag) move(e); peekAt(e.clientX); });
+const endDrag = () => { if (drag) { drag = null; saveHash(); } };
+strip.addEventListener('pointerup', endDrag);
+strip.addEventListener('pointercancel', endDrag);
+strip.addEventListener('pointerleave', () => { $('peek').hidden = true; $('hoverline').hidden = true; });
+function move(e) {
+  const t = timeAt(e.clientX);
+  if (drag.which === 'seek') return seek(t);
+  sel[drag.which] = Math.min(dur, Math.max(0, t - drag.off));
+  if (sel.a > sel.b) { [sel.a, sel.b] = [sel.b, sel.a]; drag = { which: drag.which === 'a' ? 'b' : 'a', off: 0 }; }
+  seek(sel[drag.which]);
+}
+function seek(t) { v.currentTime = Math.min(dur, Math.max(0, t)); draw(); saveHash(); }
+
+// overview: click to go there, drag the gold box to scroll, wheel to zoom
+const ov = $('ov');
+const ovTime = clientX => { const r = ov.getBoundingClientRect(); return Math.min(1, Math.max(0, (clientX - r.left) / r.width)) * dur; };
+let ovDrag = null;  // { grab: seconds between the pointer and the start of the view, x, moved }
+ov.addEventListener('pointerdown', e => {
+  if (!dur || e.button !== 0) return;
+  ov.setPointerCapture(e.pointerId);
+  const t = ovTime(e.clientX);
+  if (isZoomed() && e.target !== $('ovWin')) setView(t - span() / 2, t + span() / 2);
+  ovDrag = { grab: t - view.a, x: e.clientX, moved: false };
+});
+ov.addEventListener('pointermove', e => {
+  if (!ovDrag) return;
+  if (Math.abs(e.clientX - ovDrag.x) > 3) ovDrag.moved = true;
+  if (ovDrag.moved && isZoomed()) { const a = ovTime(e.clientX) - ovDrag.grab; setView(a, a + span()); }
+});
+ov.addEventListener('pointerup', e => { if (ovDrag && !ovDrag.moved) seek(ovTime(e.clientX)); ovDrag = null; });
+ov.addEventListener('pointercancel', () => ovDrag = null);
+ov.addEventListener('wheel', e => {
+  if (!dur) return;
+  e.preventDefault();
+  const t = ovTime(e.clientX), s = Math.min(dur, Math.max(5, span() * Math.exp(e.deltaY * (e.deltaMode ? 40 : 1) * 0.004)));
+  setView(t - s / 2, t + s / 2);
+}, { passive: false });
+
+// hover preview: the frame under the mouse, without clicking
+function peekAt(clientX, tip) {
+  if (!info || !dur) return;
+  const t = timeAt(clientX), k = pieceAt(t);
+  if (k < 0) return;
+  const r = strip.getBoundingClientRect(), p = $('peek'), img = $('peekImg'), url = thumbUrl(k);
+  if (img.dataset.u !== url) { img.dataset.u = url; img.src = url; }
+  const near = tip === undefined && eventNear(t);
+  tip = tip ?? (near ? evText(near) : '');
+  $('peekTime').textContent = clockAt(t) + (tip ? ' · ' + tip : '');
+  p.style.left = Math.min(window.innerWidth - 330, Math.max(8, clientX - 160)) + 'px';
+  p.style.top = Math.max(8, r.top - 18 - 192) + 'px';
+  p.hidden = false;
+  $('hoverline').hidden = false; $('hoverline').style.left = toPct(t) + '%';
+}
+
+// ---------- actions ----------
+function pushSel() { selUndo.push({ ...sel }); if (selUndo.length > 50) selUndo.shift(); selRedo.length = 0; }
+function setSel(a, b) {
+  if (a === sel.a && b === sel.b) return;
+  pushSel(); sel = { a, b }; draw(); saveHash();
+}
+function undoSel(redo) {
+  const from = redo ? selRedo : selUndo, to = redo ? selUndo : selRedo;
+  if (!from.length) return toast(redo ? 'Nothing to redo.' : 'No earlier clip to bring back.');
+  to.push({ ...sel }); sel = from.pop(); draw(); saveHash();
+}
+function setIn() {
+  const t = v.currentTime;
+  let b = sel.b;
+  if (b != null && b <= t) b = t + (b - sel.a) <= dur ? t + (b - sel.a) : null;  // past the end: the clip moves here, same length
+  setSel(t, b);
+}
+function setOut() {
+  const t = v.currentTime;
+  if (t < 0.05) return toast('Move the playhead to where the clip should end first.');
+  setSel(sel.a == null || sel.a >= t ? Math.max(0, t - 30) : sel.a, t);
+}
+function last30() {
+  const t = v.currentTime;
+  if (t < 0.05) return toast('Move the playhead to the end of the play first.');
+  setSel(Math.max(0, t - 30), t);
+}
+function clearSel() { if (sel.a != null) setSel(null, null); }
+function playSel() {
+  if (sel.a == null || sel.b == null) return;
+  stopAt = Math.min(sel.b, dur); v.currentTime = sel.a;
+  const p = v.play(); if (p) p.catch(() => {});
+}
+function jumpNow() { if (dur && info && info.live) seek(Math.max(0, dur - 2)); }
+function zoomIn() {  // 2 minutes around the playhead, or the clip with room either side when the playhead is on it
+  if (!dur) return;
+  const t = v.currentTime, has = sel.a != null && sel.b != null && t >= sel.a - 30 && t <= sel.b + 30;
+  const c = has ? (sel.a + sel.b) / 2 : t, w = has ? Math.max(120, (sel.b - sel.a) * 2.5) : 120;
+  setView(c - w / 2, c + w / 2);
+}
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+async function doExport() {
+  if (exporting) return;
+  if (!cur || sel.a == null || sel.b == null) return toast('Set a start (I) and an end (O) first.', true);
+  const same = state.clips.find(c => c.session === cur.name && (c.part || 0) === cur.part &&
+    Math.abs(c.start - sel.a) < 0.05 && Math.abs(c.end - sel.b) < 0.05);
+  if (same) return toast(`Already saved as ${same.file}`);
+  exporting = true; draw();
+  const want = cur;
+  try {
+    // a live clip can end a few seconds past what is on disk: wait for the recorder to write them
+    for (let n = 0; info.live && dur < sel.b - 0.05 && n < 12 && isCur(want.name, want.part); n++) {
+      $('exportLabel').textContent = 'Waiting for the recorder…';
+      await sleep(750); await refreshInfo();
+    }
+    if (!isCur(want.name, want.part)) throw new Error('The session changed before the clip was saved.');
+    $('exportLabel').textContent = 'Saving…';
+    const b = Math.min(sel.b, dur), a = Math.max(0, sel.a - (sel.b - b));  // recorder still behind: same length, ending where it ends
+    const r = await api('/api/export', { name: cur.name, part: cur.part, start: a, end: b, label: $('label').value, note: $('note').value });
+    toast('Saved ' + r.file);
+    $('note').value = '';
+    if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
+    pushSel(); sel = { a: null, b: null };  // done: the strip now shows it as a saved clip (Ctrl+Z brings the selection back)
+    saveHash();
+    await refreshList();
+  } catch (e) { toast(e.message, true); }
+  exporting = false; $('exportLabel').textContent = 'Export clip'; draw();
+}
+function clipTag() {  // select the 30 s before the next tag (the play) plus 2 s after it
+  const clipOf = e => ({ a: Math.max(0, e.t - 30), b: Math.min(dur, e.t + 2) });
+  const isSel = e => { const c = clipOf(e); return sel.a != null && sel.b != null && Math.abs(c.a - sel.a) < 0.01 && Math.abs(c.b - sel.b) < 0.01; };
+  const after = events.filter(e => e.kind === 'tag' && e.t > v.currentTime - 2 && e.t <= dur + 1);
+  const e = after.find(e => !isSel(e)) && (isSel(after[0]) ? after[1] : after[0]);  // pressed again: move on to the following tag
+  if (!e) return toast(!events.some(e => e.kind === 'tag') ? 'No tags here. Press Alt+F12 in game right after a play.'
+    : after.length ? 'That was the last tag.' : 'No tag after this point.');
+  setSel(clipOf(e).a, clipOf(e).b);
+  const c = (sel.a + sel.b) / 2;
+  setView(c - 40, c + 40);  // the clip with some room either side, to drag its edges
+  seek(sel.a);
+}
+async function tagNow() {
+  try { const r = await api('/api/tag', {}); toast(`Tagged (${r.count} this session)`); refreshList(); }
+  catch (e) { toast(e.message, true); }
+}
+async function split() {
+  try { const r = await api('/api/split', {}); toast(`Part ${r.part + 1} started`); refreshList(); }
+  catch (e) { toast(e.message, true); }
+}
+function toggleHelp(open) {
+  const h = $('help');
+  open = open ?? h.hidden;
+  h.hidden = !open; $('helpBtn').setAttribute('aria-expanded', open);
+}
+$('play').onclick = togglePlay;
+$('setIn').onclick = setIn; $('setOut').onclick = setOut; $('last30').onclick = last30;
+$('playSel').onclick = playSel; $('zoom').onclick = zoomIn; $('showAll').onclick = () => setView(0, dur);
+$('export').onclick = doExport; $('now').onclick = jumpNow; $('split').onclick = split; $('tagNow').onclick = tagNow;
+$('clipTag').onclick = clipTag; $('back').onclick = () => setSide('sessions'); $('helpBtn').onclick = () => toggleHelp();
+document.addEventListener('pointerdown', e => { if (!$('help').hidden && !e.target.closest('#help, #helpBtn')) toggleHelp(false); });
+// a control clicked with the mouse gives the keyboard back, so Space keeps meaning play
+document.addEventListener('click', e => { const b = e.target.closest('button, a.item'); if (b && e.detail > 0) b.blur(); });
+
+document.addEventListener('keydown', e => {
+  const el = e.target, k = (e.key || '').toLowerCase();
+  if (el.tagName === 'INPUT') {  // typing: Enter saves the clip, Esc gives the keys back
+    if (e.key === 'Enter') { e.preventDefault(); doExport(); }
+    else if (e.key === 'Escape') el.blur();
+    return;
+  }
+  if (e.ctrlKey || e.metaKey) {  // browser shortcuts stay the browser's, except undo for the clip
+    if (k === 'z' && !e.altKey && dur) { e.preventDefault(); undoSel(e.shiftKey); }
+    return;
+  }
+  if (e.altKey) return;
+  // a button or link reached with Tab keeps Space and Enter for itself
+  if ((e.key === ' ' || e.key === 'Enter') && el.closest && el.closest('button, a') && el.matches(':focus-visible')) return;
+  if (e.key === '?') { e.preventDefault(); return toggleHelp(); }
+  if (e.key === 'Escape') { if (!$('help').hidden) toggleHelp(false); else clearSel(); return; }
+  if (!dur) return;
+  const step = d => { e.preventDefault(); seek(v.currentTime + d); };
+  if (e.key === ' ') { e.preventDefault(); togglePlay(); }
+  else if (e.key === 'Enter') { e.preventDefault(); if (sel.a != null && sel.b != null) $('label').focus(); else toast('Set a start (I) and an end (O) first.', true); }
+  else if (e.key === 'ArrowLeft') step(-1);
+  else if (e.key === 'ArrowRight') step(1);
+  else if (k === 'j') step(e.shiftKey ? -60 : -10);
+  else if (k === 'l') step(e.shiftKey ? 60 : 10);
+  else if (e.key === ',') { v.pause(); step(-1 / 60); }
+  else if (e.key === '.' || e.key === ';') { v.pause(); step(1 / 60); }
+  else if (k === 'i') setIn();
+  else if (k === 'o') setOut();
+  else if (k === 'b') last30();
+  else if (k === 'p') playSel();
+  else if (k === 'z') e.shiftKey ? setView(0, dur) : zoomIn();
+  else if (k === 'r') jumpNow();
+  else if (k === 't') clipTag();
+  else if (k === 'n') { e.preventDefault(); jumpEvent(e.shiftKey ? -1 : 1); }
+});
+
+draw();
+refreshList();
+setInterval(refreshList, 5000);
+</script>
+</body>
+</html>
