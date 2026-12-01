@@ -1,0 +1,27 @@
+// The page. Each module draws its own part of it when state.js says something it shows has changed.
+//
+//   state.js     everything the page knows, and who is told when it changes
+//   load.js      server -> state: the session list, the open part, its timeline
+//   player.js    the video
+//   actions.js   what keys, buttons and clicks on marks do
+//   sidebar.js   sessions and clips        moments.js   the open part's moments
+//   strip.js     the filmstrip             lanes.js     the game's lanes under it
+//   overview.js  the whole part at a glance
+//   controls.js  buttons, shortcuts, help
+//   hash.js      the address remembers where you were
+//   api.js, dom.js, format.js, events.js   small shared pieces
+
+import './sidebar.js';
+import './moments.js';
+import './strip.js';
+import './lanes.js';
+import './overview.js';
+import './controls.js';
+import './hash.js';
+import { refreshList } from './load.js';
+import { emit } from './state.js';
+
+window.addEventListener('resize', () => emit('resize'));
+emit('time');  // first draw, with nothing open
+refreshList();
+setInterval(refreshList, 5000);

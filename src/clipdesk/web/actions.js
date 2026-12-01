@@ -1,0 +1,116 @@
+// Everything a key, a button or a click on a mark can do.
+
+import * as api from './api.js';
+import { $, caption, toast } from './dom.js';
+import { evText, leadOf } from './events.js';
+import { refreshInfo, refreshList } from './load.js';
+import { playFrom, playSpan, seek, v } from './player.js';
+import { s, clockAt, emit, hasClip, isCur, pushSel, setSel, setView, span, undoSel } from './state.js';
+
+// ---------- the clip ----------
+export function setIn() {
+  const t = v.currentTime;
+  let b = s.sel.b;
+  if (b != null && b <= t) b = t + (b - s.sel.a) <= s.dur ? t + (b - s.sel.a) : null;  // past the end: the clip moves here, same length
+  setSel(t, b);
+}
+export function setOut() {
+  const t = v.currentTime;
+  if (t < 0.05) return toast('Move the playhead to where the clip should end first.');
+  setSel(s.sel.a == null || s.sel.a >= t ? Math.max(0, t - 30) : s.sel.a, t);
+}
+export function last30() {
+  const t = v.currentTime;
+  if (t < 0.05) return toast('Move the playhead to the end of the play first.');
+  setSel(Math.max(0, t - 30), t);
+}
+export function clearSel() { if (s.sel.a != null) setSel(null, null); }
+export function undo(redo) {
+  if (!undoSel(redo)) toast(redo ? 'Nothing to redo.' : 'No earlier clip to bring back.');
+}
+export function playSel() { if (hasClip()) playSpan(s.sel.a, Math.min(s.sel.b, s.dur)); }
+
+// select the 30 s before the next tag (the play) plus 2 s after it
+export function clipTag() {
+  const clipOf = e => ({ a: Math.max(0, e.t - 30), b: Math.min(s.dur, e.t + 2) });
+  const isSel = e => { const c = clipOf(e); return hasClip() && Math.abs(c.a - s.sel.a) < 0.01 && Math.abs(c.b - s.sel.b) < 0.01; };
+  const after = s.events.filter(e => e.kind === 'tag' && e.t > v.currentTime - 2 && e.t <= s.dur + 1);
+  const e = after.find(e => !isSel(e)) && (isSel(after[0]) ? after[1] : after[0]);  // pressed again: move on to the following tag
+  if (!e) return toast(!s.events.some(e => e.kind === 'tag') ? 'No tags here. Press Alt+F12 in game right after a play.'
+    : after.length ? 'That was the last tag.' : 'No tag after this point.');
+  setSel(clipOf(e).a, clipOf(e).b);
+  const c = (s.sel.a + s.sel.b) / 2;
+  setView(c - 40, c + 40);  // the clip with some room either side, to drag its edges
+  seek(s.sel.a);
+}
+
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const busy = text => { s.exporting = text; emit('busy'); };
+export async function exportClip() {
+  if (s.exporting) return;
+  if (!s.cur || !hasClip()) return toast('Set a start (I) and an end (O) first.', true);
+  const same = s.list.clips.find(c => c.session === s.cur.name && (c.part || 0) === s.cur.part &&
+    Math.abs(c.start - s.sel.a) < 0.05 && Math.abs(c.end - s.sel.b) < 0.05);
+  if (same) return toast(`Already saved as ${same.file}`);
+  const want = s.cur;
+  busy('Export clip');
+  try {
+    // a live clip can end a few seconds past what is on disk: wait for the recorder to write them
+    for (let n = 0; s.info.live && s.dur < s.sel.b - 0.05 && n < 12 && isCur(want.name, want.part); n++) {
+      busy('Waiting for the recorder…');
+      await sleep(750); await refreshInfo();
+    }
+    if (!isCur(want.name, want.part)) throw new Error('The session changed before the clip was saved.');
+    busy('Saving…');
+    const b = Math.min(s.sel.b, s.dur), a = Math.max(0, s.sel.a - (s.sel.b - b));  // recorder still behind: same length, ending where it ends
+    const r = await api.exportClip({ name: want.name, part: want.part, start: a, end: b, label: $('label').value, note: $('note').value });
+    toast('Saved ' + r.file);
+    $('note').value = '';
+    if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
+    pushSel(); s.sel = { a: null, b: null };  // done: the strip now shows it as a saved clip (Ctrl+Z brings the selection back)
+    emit('sel');
+    await refreshList();
+  } catch (e) { toast(e.message, true); }
+  busy('');
+}
+
+// ---------- the strip's window ----------
+// 2 minutes around the playhead, or the clip with room either side when the playhead is on it
+export function zoomIn() {
+  if (!s.dur) return;
+  const t = v.currentTime, on = hasClip() && t >= s.sel.a - 30 && t <= s.sel.b + 30;
+  const c = on ? (s.sel.a + s.sel.b) / 2 : t, w = on ? Math.max(120, (s.sel.b - s.sel.a) * 2.5) : 120;
+  setView(c - w / 2, c + w / 2);
+}
+export const showAll = () => setView(0, s.dur);
+export function zoomToSpan(x) { const pad = Math.max(2, (x.b - x.a) * .03); setView(x.a - pad, x.b + pad); seek(x.a); }
+
+// ---------- getting around ----------
+export function jumpNow() { if (s.dur && s.info && s.info.live) seek(Math.max(0, s.dur - 2)); }
+
+// show a moment: zoom the strip to 2 minutes around it and play from just before
+export function gotoMoment(e) {
+  const t = Math.max(0, e.t - leadOf(e));
+  if (span() > 600) setView(e.t - 60, e.t + 60);
+  else if (t < s.view.a || e.t > s.view.b) setView(e.t - span() / 2, e.t + span() / 2);
+  playFrom(t);
+  caption(`${clockAt(e.t)} · ${evText(e)}`);
+  emit('goto');
+}
+export function jumpMoment(dir) {
+  if (!s.shown.length) return toast(s.events.length ? 'No moment of the kinds picked in the list. Turn on more kinds there.' : 'The combat log has nothing for this recording.');
+  const now = v.currentTime;
+  const e = dir > 0 ? s.shown.find(e => e.t - leadOf(e) > now + 0.5) : [...s.shown].reverse().find(e => e.t - leadOf(e) < now - 0.5);
+  if (!e) return toast(dir > 0 ? 'No more moments after this point.' : 'No moments before this point.');
+  gotoMoment(e);
+}
+
+// ---------- while WoW records ----------
+export async function tagNow() {
+  try { const r = await api.tagNow(); toast(`Tagged (${r.count} this session)`); refreshList(); }
+  catch (e) { toast(e.message, true); }
+}
+export async function splitNow() {
+  try { const r = await api.splitNow(); toast(`Part ${r.part + 1} started`); refreshList(); }
+  catch (e) { toast(e.message, true); }
+}

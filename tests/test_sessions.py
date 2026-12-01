@@ -94,6 +94,9 @@ def test_the_page_and_player_are_served(desk):
     page = desk.get("/")
     assert page.status == 200 and page.headers["Content-Type"].startswith("text/html") and b"<video" in page.body
     assert desk.get("/hls.min.js").status == 200
+    assert desk.get("/main.js").headers["Content-Type"] == "text/javascript"
+    assert desk.get("/style.css").headers["Content-Type"] == "text/css"
+    assert desk.get("/server.py").status == 404
 
 
 def live_session(desk, age=20.0, pieces=3):

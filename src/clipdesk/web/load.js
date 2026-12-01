@@ -1,0 +1,89 @@
+// From the server into the state: the session list every few seconds, the part you open, and its pieces
+// and timeline again while it is still recording.
+
+import * as api from './api.js';
+import { $ } from './dom.js';
+import * as hash from './hash.js';
+import { load, message, unload } from './player.js';
+import { s, emit, isCur, setDur } from './state.js';
+
+let booted = false, clipSig = '';
+
+export async function refreshList() {
+  try { s.list = await api.getState(); } catch (e) { return; }
+  emit('list');
+  if (!booted) { booted = true; boot(); }
+  const sig = JSON.stringify(s.list.clips.map(c => [c.file, c.start, c.end]));
+  if (sig !== clipSig) { clipSig = sig; if (s.cur && s.dur) emit('clips'); }
+  // keep the open part's piece list current while it records (and notice when a split closes it)
+  if (s.cur && s.info && s.info.live) refreshInfo();
+}
+
+// first list: reopen what the address says, or go straight to what is being recorded
+function boot() {
+  const h = hash.read();
+  if (h && s.list.sessions.some(x => x.name === h.name)) return openPart(h.name, h.part, { restore: h.restore });
+  const x = s.list.live && s.list.sessions.find(x => x.name === s.list.live), p = x && x.parts.find(p => p.live);
+  if (p) openPart(x.name, p.part, { focusName: true });
+}
+
+export async function openPart(name, part, opt = {}) {
+  if (isCur(name, part)) { s.side = 'moments'; return emit('side'); }  // already open: only bring its moments back
+  unload(); message('Loading…');
+  Object.assign(s, { cur: { name, part }, side: 'moments', info: null, dur: 0, tl: null, events: [], shown: [],
+    sel: { a: null, b: null }, view: { a: 0, b: 0 } });
+  s.selUndo.length = s.selRedo.length = 0;
+  emit('part', 'side');
+  let info;
+  try { info = await api.getPart(name, part); }
+  catch (e) {
+    if (isCur(name, part)) { s.cur = null; s.side = 'sessions'; emit('part', 'side'); message(e.message); }
+    return;
+  }
+  if (!isCur(name, part)) return;
+  const dur = info.duration || 0, clamp = t => Math.min(dur, Math.max(0, t));
+  let view = { a: 0, b: dur }, sel = s.sel, startAt = 0;
+  if (opt.restore) {
+    const r = opt.restore;
+    if (r.v && r.v[1] > r.v[0]) view = { a: clamp(r.v[0]), b: clamp(r.v[1]) };
+    if (view.b - view.a < 5) view = { a: 0, b: dur };
+    if (r.c && r.c[0] != null) sel = { a: clamp(r.c[0]), b: r.c[1] != null && r.c[1] > r.c[0] ? (info.live ? r.c[1] : clamp(r.c[1])) : null };
+    startAt = clamp(r.t);
+  } else if (info.live) {
+    // opened while WoW records, most often right after a play: the last 30 s up to now are the clip.
+    // "now" can be a few seconds past what is on disk; the export waits for the recorder to catch up.
+    const now = info.t0 ? Date.now() / 1000 - info.t0 : dur, b = Math.max(dur, Math.min(now, dur + 8));
+    sel = { a: Math.max(0, b - 30), b };
+    view = { a: Math.max(0, dur - 120), b: dur };
+    startAt = Math.max(0, Math.min(sel.a, dur - 1));
+  }
+  Object.assign(s, { info, dur, view, sel });
+  emit('part');
+  loadTimeline();
+  load(info.url, startAt);
+  if (opt.focusName) $('label').focus();
+}
+
+export async function refreshInfo() {
+  const want = s.cur;
+  try {
+    const info = await api.getPart(want.name, want.part);
+    if (!isCur(want.name, want.part)) return;
+    s.info = info; setDur(info.duration); emit('info');
+  } catch (e) {}
+  loadTimeline();
+}
+
+async function loadTimeline() {
+  const want = s.cur;
+  try {
+    const tl = await api.getTimeline(want.name, want.part);
+    if (!isCur(want.name, want.part)) return;
+    // action lane scale: 98th percentile of the busy seconds, so one huge spike doesn't flatten the rest
+    const p98 = a => { const x = a.filter(x => x > 0).sort((x, y) => x - y); return x[Math.floor(x.length * .98)] || 1; };
+    tl.norm = { out: p98(tl.heat.out), in: p98(tl.heat.in) };
+    s.tl = tl;
+    s.events = [...tl.moments, ...tl.tags.map(t => ({ t, kind: 'tag' }))].sort((a, b) => a.t - b.t);
+    emit('timeline');
+  } catch (e) {}
+}
