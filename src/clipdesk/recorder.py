@@ -1,0 +1,123 @@
+"""Records every WoW session, like Steam's background recording.
+
+While the game runs, gpu-screen-recorder writes a session folder: pieces of about 6 s and a playlist that
+grows (store.py has the layout). The clip desk plays that directly, live or finished, and a crash loses only
+the last piece. The oldest sessions are deleted when the folder passes the cap.
+"""
+
+import json
+import signal
+import subprocess
+import sys
+import time
+from datetime import datetime
+from pathlib import Path
+
+from .config import Config
+from .store import HlsSession, Store
+
+TICK = 3.0        # seconds between looks at whether the game is running
+PRUNE_EVERY = 20  # ticks
+STOP_WAIT = 15.0  # seconds the recorder gets to finish its last piece
+
+
+def log(text: str) -> None:
+    print(f"{datetime.now():%H:%M:%S} {text}", flush=True)
+
+
+def game_running(proc: str) -> bool:
+    """Is a process with exactly this name running? (The name, so a notification quoting the path doesn't count.)"""
+    for p in Path("/proc").iterdir():
+        if p.name.isdigit():
+            try:
+                if (p / "comm").read_text().strip() == proc:
+                    return True
+            except OSError:
+                pass
+    return False
+
+
+def monitor(cfg: Config) -> str:
+    """GSR_MONITOR wins; else DP-3 (where games go on the author's setup); else the focused monitor."""
+    if cfg.monitor:
+        return cfg.monitor
+    try:
+        monitors = json.loads(subprocess.run(["hyprctl", "monitors", "-j"], capture_output=True, text=True).stdout)
+    except (OSError, ValueError):
+        monitors = []
+    if any(m.get("name") == "DP-3" for m in monitors):
+        return "DP-3"
+    return next((m["name"] for m in monitors if m.get("focused")), "DP-3")
+
+
+def command(cfg: Config, session: HlsSession) -> list[str]:
+    hls = {"hls_time": 6, "hls_list_size": 0, "hls_playlist_type": "event", "hls_segment_type": "fmp4",
+           "hls_fmp4_init_filename": "init.mp4", "hls_segment_filename": session.path / "seg%05d.m4s"}
+    return ["gpu-screen-recorder", "-w", monitor(cfg), "-f", "60", "-k", "h264", "-q", "very_high", "-bm", "qp",
+            "-keyint", "1",  # a keyframe every second: clips are cut there without re-encoding
+            "-c", "hls", "-a", f"app:{cfg.audio}", "-ac", "aac",
+            "-ffmpeg-opts", ";".join(f"{k}={v}" for k, v in hls.items()), "-o", str(session.path / "index.m3u8")]
+
+
+class Recorder:
+    def __init__(self, cfg: Config, store: Store, running=game_running):
+        self.cfg, self.store, self.running = cfg, store, running
+        self.gsr: subprocess.Popen | None = None
+        self.ticks = 0
+
+    def start(self) -> None:
+        """Tidy up after whatever ended the last run."""
+        self.store.root.mkdir(parents=True, exist_ok=True)
+        self.store.end()
+        self.tidy()
+
+    def tidy(self) -> None:
+        for name in self.store.finalize():
+            log(f"closed {name}")
+        for name in self.store.prune(self.cfg.cap):
+            log(f"rotate out {name}")
+
+    def tick(self) -> None:
+        if self.gsr and self.gsr.poll() is not None:
+            log("recorder exited on its own")
+            self.gsr = None
+            self.store.end()
+            self.tidy()
+        if self.running(self.cfg.proc):
+            if not self.gsr:
+                session = self.store.begin()
+                log(f"WoW running, recording {session.name}")
+                self.gsr = subprocess.Popen(command(self.cfg, session))
+        elif self.gsr:
+            log("WoW closed, stopping")
+            self.stop()
+            self.tidy()
+        self.ticks += 1
+        if self.ticks % PRUNE_EVERY == 0:
+            self.tidy()
+
+    def stop(self) -> None:
+        if self.gsr:
+            self.gsr.send_signal(signal.SIGINT)  # it closes the playlist and exits
+            try:
+                self.gsr.wait(STOP_WAIT)
+            except subprocess.TimeoutExpired:  # stuck: the next tidy closes the playlist instead
+                log("recorder did not stop, killing it")
+                self.gsr.kill()
+                self.gsr.wait()
+            self.gsr = None
+        self.store.end()
+
+
+def watch(cfg: Config) -> None:
+    rec = Recorder(cfg, Store(cfg.sessions))
+    signal.signal(signal.SIGTERM, lambda *a: sys.exit(0))
+    rec.start()
+    try:
+        while True:
+            rec.tick()
+            time.sleep(TICK)
+    except KeyboardInterrupt:
+        pass
+    finally:
+        rec.stop()

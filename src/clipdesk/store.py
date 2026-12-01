@@ -15,6 +15,7 @@ played and timed as if it were a session of its own.
 """
 
 import re
+import shutil
 import threading
 from contextlib import contextmanager
 from dataclasses import dataclass
@@ -187,7 +188,11 @@ class HlsSession(Session):
             f.write(f"{wall:.3f}\n")
 
     def size(self) -> int:
-        return sum(f.stat().st_size for f in self.path.iterdir() if f.is_file())
+        return sum(f.stat().st_size for f in self.path.rglob("*") if f.is_file())
+
+    def delete(self) -> None:
+        shutil.rmtree(self.path)
+        self.store.pieces_cache.pop(self.name, None)
 
     def url(self, part: Part) -> str:
         return f"/s/{self.name}/part{part.index}.m3u8"
@@ -242,6 +247,10 @@ class FileSession(Session):
     def size(self) -> int:
         return self.path.stat().st_size
 
+    def delete(self) -> None:
+        self.path.unlink()
+        shutil.rmtree(self.store.root / ".thumbs" / self.name, ignore_errors=True)
+
     def url(self, part: Part) -> str:
         return f"/s/{self.name}"
 
@@ -294,6 +303,52 @@ class Store:
             except NotFound:
                 pass
         return out
+
+
+    # ---------- the recorder's side ----------
+
+    def begin(self) -> HlsSession:
+        """A new session folder, named after now, and marked as the one being recorded."""
+        name = datetime.now().strftime("%Y-%m-%d_%H-%M-%S")
+        (self.root / name).mkdir(parents=True, exist_ok=True)
+        (self.root / ".live").write_text(name + "\n")
+        return HlsSession(self, name)
+
+    def end(self) -> None:
+        (self.root / ".live").unlink(missing_ok=True)
+
+    def finalize(self) -> list[str]:
+        """Close the playlists of sessions that ended without the recorder doing it (crash, power cut) and
+        drop session folders that never got a piece. Returns the names it closed."""
+        live, closed = self.live_name(), []
+        for d in sorted(self.root.iterdir()):
+            if not d.is_dir() or not SESSION.match(d.name) or d.name == live:
+                continue
+            playlist = d / "index.m3u8"
+            if playlist.is_file():
+                text = playlist.read_text()
+                if "#EXT-X-ENDLIST" not in text:
+                    playlist.write_text(text + ("" if text.endswith("\n") or not text else "\n") + "#EXT-X-ENDLIST\n")
+                    closed.append(d.name)
+            elif not any(d.glob("seg*.m4s")):
+                shutil.rmtree(d)
+        return closed
+
+    def prune(self, cap: int) -> list[str]:
+        """Delete the oldest sessions until the folder fits the cap; never the live one. Returns their names.
+        room() below tells the page the same thing ahead of time."""
+        live, gone = self.live_name(), []
+        sessions = sorted(self.sessions(), key=lambda x: x.name)
+        sizes = {x.name: x.size() for x in sessions}
+        total = sum(sizes.values())
+        for x in sessions:
+            if total <= cap:
+                break
+            if x.name != live:
+                x.delete()
+                total -= sizes[x.name]
+                gone.append(x.name)
+        return gone
 
 
 def room(sizes: dict[str, int], live: str, cap: int) -> dict[str, int]:

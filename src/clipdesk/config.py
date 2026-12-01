@@ -19,6 +19,7 @@ class Config:
     proc: str       # CLIPDESK_PROC: the process whose presence starts a recording
     host: str       # CLIPDESK_HOST: autostart only on the machine with this hostname
     monitor: str    # GSR_MONITOR: the monitor to record
+    audio: str      # CLIPDESK_AUDIO: the PipeWire application whose sound is recorded
 
     @classmethod
     def from_env(cls, env=os.environ) -> "Config":
@@ -32,4 +33,5 @@ class Config:
             proc=env.get("CLIPDESK_PROC", "Wow.exe"),
             host=env.get("CLIPDESK_HOST", ""),
             monitor=env.get("GSR_MONITOR", ""),
+            audio=env.get("CLIPDESK_AUDIO", "World of Warcraft"),
         )
