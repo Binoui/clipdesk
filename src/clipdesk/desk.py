@@ -1,0 +1,81 @@
+"""What the page can ask for, as plain data. server.py puts HTTP around it."""
+
+import time
+from dataclasses import asdict
+
+from . import export, store
+from .config import Config
+from .games import wow
+from .store import Part, Session
+from .timeline import Timelines
+
+
+def _part(p: Part) -> dict:
+    d = asdict(p)
+    d["part"] = d.pop("index")
+    return d
+
+
+class Desk:
+    def __init__(self, cfg: Config):
+        self.cfg = cfg
+        self.store = store.Store(cfg.sessions)
+        self.inbox = export.Inbox(cfg.inbox)
+        self.timelines = Timelines(wow.CombatLogs(cfg.wow))
+
+    def _session(self, s: Session) -> dict:
+        parts, tags = s.parts(), s.tags()
+        out = []
+        for i, p in enumerate(parts):
+            end = parts[i + 1].offset if i + 1 < len(parts) else float("inf")
+            out.append({**_part(p), "tags": sum(p.offset <= t < end for t in tags),
+                        "summary": self.timelines.summary(s, p)})
+        return {"name": s.name, "kind": s.kind, "live": s.live, "size": s.size(),
+                "duration": sum(p.duration for p in parts), "parts": out, "tags": len(tags)}
+
+    def state(self) -> dict:
+        """Everything the sidebar lists: sessions with their parts, clips, and how full the disk is."""
+        live = self.store.live_name()
+        sessions = [self._session(s) for s in self.store.sessions()]
+        sizes = {s["name"]: s["size"] for s in sessions}
+        for name, left in store.room(sizes, live, self.cfg.cap).items():
+            next(s for s in sessions if s["name"] == name)["room"] = left
+        # bytes per hour of play, from the sessions long enough to tell
+        long = [s for s in sessions if s["duration"] > 600]
+        rate = sum(s["size"] for s in long) / sum(s["duration"] for s in long) * 3600 if long else None
+        return {"sessions": sessions, "clips": self.inbox.clips(), "inbox": str(self.inbox.path), "live": live,
+                "disk": {"used": sum(sizes.values()), "cap": self.cfg.cap, "rate": rate}}
+
+    def part(self, name: str, index: int) -> dict:
+        """What the player needs for one part: where to load it from, where its thumbnails sit, where the
+        part sits in its session (offset) and the wall-clock time of its first frame (t0, for clock labels)."""
+        s = self.store.get(name)
+        p = s.part(index)
+        return {"url": s.url(p), "first": p.first, "starts": s.thumb_times(p), "duration": p.duration,
+                "live": p.live, "offset": p.offset, "t0": s.clock(p).wall(0)}
+
+    def timeline(self, name: str, index: int) -> dict:
+        s = self.store.get(name)
+        return self.timelines.of_part(s, s.part(index))
+
+    def split(self) -> dict:
+        s = self.store.live()
+        return {"name": s.name, "part": s.split().index}
+
+    def tag(self) -> dict:
+        """Tag the moment that is being recorded right now."""
+        s = self.store.live()
+        now = time.time()
+        s.tag(now)
+        t = s.clock().of_wall(now)
+        parts = s.parts()
+        part = max([p for p in parts if p.offset <= t] or parts[:1], key=lambda p: p.offset, default=None)
+        index, offset = (part.index, part.offset) if part else (0, 0.0)
+        return {"name": s.name, "part": index, "t": round(t - offset, 3), "count": len(s.tags())}
+
+    def export(self, name: str, index: int, start: float, end: float, label: str, note: str) -> dict:
+        s = self.store.get(name)
+        return export.export(self.inbox, self.timelines, s, s.part(index), start, end, label, note)
+
+    def retag(self) -> None:
+        export.retag(self.inbox, self.store, self.timelines)

@@ -19,8 +19,8 @@ from pathlib import Path
 import pytest
 
 REPO = Path(__file__).resolve().parent.parent
-SERVE = [sys.executable, "-I", str(REPO / "server.py")]
-RETAG = [*SERVE, "tag"]
+SERVE = [sys.executable, "-m", "clipdesk", "serve"]
+RETAG = [sys.executable, "-m", "clipdesk", "retag"]
 
 START = datetime(2026, 11, 20, 20, 0, 0).timestamp()  # when the test session's folder was named
 SKEW = 0.4  # the first frame comes this long after the folder is named

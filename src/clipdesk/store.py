@@ -1,0 +1,308 @@
+"""The sessions folder: what the recorder writes and the clip desk reads.
+
+<root>/
+  .live                     the name of the session being recorded, while there is one
+  <start time>/             one session, named after the moment the recorder was started
+    index.m3u8, init.mp4, seg00000.m4s ...   the recording, in pieces of about 6 s
+    splits                  piece numbers at which a new part starts, one per line
+    tags                    wall-clock times tagged with the hotkey, one per line
+    thumbs/00000.jpg        a thumbnail per piece, made when the page first asks for it
+  <start time>.mp4          a session from the first version: one file, always one part
+  .thumbs/<name>/           thumbnails of those
+
+A session can be cut into parts. A split is only a mark, so the recording has no gap, and each part is
+played and timed as if it were a session of its own.
+"""
+
+import re
+import threading
+from contextlib import contextmanager
+from dataclasses import dataclass
+from datetime import datetime
+from pathlib import Path
+
+from . import ffmpeg
+from .clock import Clock
+
+NAME = r"\d{4}-\d\d-\d\d_\d\d-\d\d-\d\d"
+SESSION = re.compile(rf"^{NAME}(\.mp4)?$")
+PIECE = re.compile(r"^(init\.mp4|seg\d+\.m4s)$")
+FILE_STEP = 6.0  # thumbnail spacing for single-file sessions, which have no pieces
+
+
+class NotFound(Exception):
+    pass
+
+
+@dataclass(frozen=True)
+class Piece:
+    start: float  # session seconds
+    length: float
+    file: str
+
+
+@dataclass(frozen=True)
+class Part:
+    index: int
+    first: int       # pieces [first, end) of the session
+    end: int
+    offset: float    # session seconds at which the part starts
+    duration: float
+    live: bool       # still being recorded
+
+
+class Session:
+    kind = ""
+    live = False
+
+    def __init__(self, store: "Store", name: str):
+        self.store, self.name, self.path = store, name, store.root / name
+
+    @property
+    def day(self) -> str:
+        return self.name[:10]
+
+    @property
+    def named_at(self) -> float:
+        return datetime.strptime(self.name[:19], "%Y-%m-%d_%H-%M-%S").timestamp()
+
+    @property
+    def start(self) -> float:
+        """Wall-clock time of the first frame."""
+        return self.named_at
+
+    def clock(self, part: Part | None = None) -> Clock:
+        return Clock(self.start, part.offset if part else 0.0)
+
+    def part(self, index: int) -> Part:
+        parts = self.parts()
+        if not 0 <= index < len(parts):
+            raise NotFound("no such part")
+        return parts[index]
+
+    def tags(self) -> list[float]:
+        """Tagged moments, in session seconds."""
+        return []
+
+    def _thumb(self, out: Path, source: list[str]) -> Path:
+        if not out.exists():
+            out.parent.mkdir(parents=True, exist_ok=True)
+            with self.store.thumb_slots:
+                if not out.exists():
+                    ffmpeg.still(source, out)
+        return out
+
+
+class HlsSession(Session):
+    """A folder of pieces and a playlist that grows while the session is recorded."""
+
+    kind = "hls"
+
+    @property
+    def live(self) -> bool:
+        return self.name == self.store.live_name()
+
+    def pieces(self) -> tuple[list[Piece], bool]:
+        """Every finished piece in the playlist, and whether the playlist is closed."""
+        playlist = self.path / "index.m3u8"
+        try:
+            st = playlist.stat()
+        except FileNotFoundError:  # the recorder made the folder a moment ago
+            return [], False
+        key = (st.st_mtime, st.st_size)
+        hit = self.store.pieces_cache.get(self.name)
+        if hit and hit[0] == key:
+            return hit[1]
+        text = playlist.read_text()
+        lines = text.splitlines()
+        out, t = [], 0.0
+        for i, line in enumerate(lines[:-1]):
+            if line.startswith("#EXTINF:"):
+                length = float(line[8:].split(",")[0])
+                out.append(Piece(t, length, lines[i + 1].strip()))
+                t += length
+        res = (out, "#EXT-X-ENDLIST" in text)
+        self.store.pieces_cache[self.name] = (key, res)
+        return res
+
+    @property
+    def start(self) -> float:
+        """The folder is named a moment before the recorder starts; the first piece's write time minus its
+        length is the real first frame (checked to about 0.15 s against a kill)."""
+        named = self.named_at
+        try:
+            pieces, _ = self.pieces()
+            if pieces:
+                t = (self.path / pieces[0].file).stat().st_mtime - pieces[0].length
+                if abs(t - named) < 30:  # pieces copied or touched later say nothing: keep the name's time
+                    return t
+        except OSError:
+            pass
+        return named
+
+    def splits(self) -> list[int]:
+        try:
+            return sorted({int(x) for x in (self.path / "splits").read_text().split() if x.isdigit() and int(x) > 0})
+        except OSError:
+            return []
+
+    def parts(self) -> list[Part]:
+        pieces, closed = self.pieces()
+        live = self.live
+        bounds = [0] + [s for s in self.splits() if s < len(pieces) or live] + [len(pieces)]
+        out: list[Part] = []
+        for k in range(len(bounds) - 1):
+            first, end = bounds[k], max(bounds[k], bounds[k + 1])
+            is_live = live and not closed and k == len(bounds) - 2
+            if end <= first and not is_live:
+                continue
+            if first < len(pieces):
+                offset = pieces[first].start
+            else:  # a part that was started on the piece still being written
+                offset = pieces[-1].start + pieces[-1].length if pieces else 0.0
+            out.append(Part(len(out), first, end, offset, sum(p.length for p in pieces[first:end]), is_live))
+        return out
+
+    def split(self) -> Part:
+        """Start a new part at the piece being recorded right now, so it begins a few seconds before the press."""
+        with self.store.split_lock:
+            at = len(self.pieces()[0])
+            old = self.splits()
+            if at == 0 or (old and old[-1] >= at):
+                raise RuntimeError("a new part just started")
+            with (self.path / "splits").open("a") as f:
+                f.write(f"{at}\n")
+        return self.parts()[-1]
+
+    def tags(self) -> list[float]:
+        try:
+            stamps = [float(x) for x in (self.path / "tags").read_text().split()]
+        except (OSError, ValueError):
+            return []
+        clock = self.clock()
+        return sorted(round(clock.of_wall(s), 3) for s in stamps)
+
+    def tag(self, wall: float) -> None:
+        with (self.path / "tags").open("a") as f:
+            f.write(f"{wall:.3f}\n")
+
+    def size(self) -> int:
+        return sum(f.stat().st_size for f in self.path.iterdir() if f.is_file())
+
+    def url(self, part: Part) -> str:
+        return f"/s/{self.name}/part{part.index}.m3u8"
+
+    def playlist(self, part: Part) -> str:
+        pieces, _ = self.pieces()
+        lines = ["#EXTM3U", "#EXT-X-VERSION:7",
+                 f"#EXT-X-TARGETDURATION:{max([7] + [int(p.length) + 1 for p in pieces])}",
+                 f"#EXT-X-MEDIA-SEQUENCE:{part.first}", "#EXT-X-PLAYLIST-TYPE:EVENT", "#EXT-X-INDEPENDENT-SEGMENTS",
+                 '#EXT-X-MAP:URI="init.mp4"']
+        for p in pieces[part.first:part.end]:
+            lines += [f"#EXTINF:{p.length:.6f},", p.file]
+        if not part.live:
+            lines.append("#EXT-X-ENDLIST")
+        return "\n".join(lines) + "\n"
+
+    def thumb_times(self, part: Part) -> list[float]:
+        """Where each thumbnail of the part sits, in part seconds: one per piece."""
+        return [p.start - part.offset for p in self.pieces()[0][part.first:part.end]]
+
+    def thumb(self, n: int) -> Path:
+        piece = self.path / f"seg{n:05d}.m4s"
+        if not piece.exists():
+            raise FileNotFoundError(piece)
+        return self._thumb(self.path / "thumbs" / f"{n:05d}.jpg", ["-i", f"concat:{self.path / 'init.mp4'}|{piece}"])
+
+    @contextmanager
+    def footage(self, a: float, b: float):
+        """One file holding session seconds a..b, and where a is in it. Only the pieces the span needs are
+        joined, so a cut lands on the 1 s keyframe before a instead of on a 6 s piece boundary."""
+        use = [p for p in self.pieces()[0] if p.start + p.length > a and p.start < b]
+        if not use or not all(PIECE.match(p.file) for p in use):
+            raise RuntimeError("that part of the session isn't recorded yet")
+        tmp = self.path / f".export-{datetime.now().timestamp():.6f}.mp4"
+        try:
+            with tmp.open("wb") as out:
+                for f in ["init.mp4"] + [p.file for p in use]:
+                    out.write((self.path / f).read_bytes())
+            yield tmp, a - use[0].start
+        finally:
+            tmp.unlink(missing_ok=True)
+
+
+class FileSession(Session):
+    """A session from the first version of the recorder: a single .mp4."""
+
+    kind = "mp4"
+
+    def parts(self) -> list[Part]:
+        return [Part(0, 0, 0, 0.0, ffmpeg.duration(self.path) or 0.0, False)]
+
+    def size(self) -> int:
+        return self.path.stat().st_size
+
+    def url(self, part: Part) -> str:
+        return f"/s/{self.name}"
+
+    def thumb_times(self, part: Part) -> list[float]:
+        return [i * FILE_STEP for i in range(int(part.duration // FILE_STEP) + 1)]
+
+    def thumb(self, n: int) -> Path:
+        return self._thumb(self.store.root / ".thumbs" / self.name / f"{n:05d}.jpg",
+                           ["-ss", f"{n * FILE_STEP:.3f}", "-i", str(self.path)])
+
+    @contextmanager
+    def footage(self, a: float, b: float):
+        yield self.path, a
+
+
+class Store:
+    def __init__(self, root: Path):
+        self.root = root
+        self.pieces_cache: dict[str, tuple[tuple[float, int], tuple[list[Piece], bool]]] = {}
+        self.split_lock = threading.Lock()
+        self.thumb_slots = threading.Semaphore(3)
+
+    def live_name(self) -> str:
+        try:
+            return (self.root / ".live").read_text().strip()
+        except OSError:
+            return ""
+
+    def live(self) -> HlsSession:
+        name = self.live_name()
+        if not name or not (self.root / name).is_dir():
+            raise RuntimeError("nothing is recording")
+        return HlsSession(self, name)
+
+    def get(self, name: str) -> HlsSession | FileSession:
+        if SESSION.match(name):
+            p = self.root / name
+            if (p / "index.m3u8").is_file():
+                return HlsSession(self, name)
+            if p.suffix == ".mp4" and p.is_file():
+                return FileSession(self, name)
+        raise NotFound("no such session")
+
+    def sessions(self) -> list[HlsSession | FileSession]:
+        """Newest first."""
+        out = []
+        for p in sorted(self.root.iterdir(), key=lambda p: p.name, reverse=True) if self.root.exists() else []:
+            try:
+                out.append(self.get(p.name))
+            except NotFound:
+                pass
+        return out
+
+
+def room(sizes: dict[str, int], live: str, cap: int) -> dict[str, int]:
+    """How many more bytes can be recorded before each session is deleted. The oldest goes first when the
+    folder passes the cap, never the live one; names sort by age."""
+    used = sum(sizes.values())
+    out, older = {}, 0
+    for name in sorted(sizes):
+        if name != live:
+            out[name] = max(0, cap - used + older)
+            older += sizes[name]
+    return out

@@ -117,7 +117,7 @@ ensure() {
     systemctl --user is-active --quiet wow-recorder || systemd-run --user --unit=wow-recorder --collect -q \
         -E WAYLAND_DISPLAY -E XDG_RUNTIME_DIR -E HYPRLAND_INSTANCE_SIGNATURE -E PATH "${envs[@]}" "$HERE/recorder.sh" watch
     systemctl --user is-active --quiet clipdesk || systemd-run --user --unit=clipdesk --collect -q \
-        -E PATH "${envs[@]}" python3 -I "$HERE/server.py"
+        -E PATH "${envs[@]}" -E "PYTHONPATH=$HERE/src" python3 -m clipdesk serve
     for _ in 1 2 3 4 5 6 7 8 9 10; do curl -s -o /dev/null 127.0.0.1:${CLIPDESK_PORT:-8765}/api/state && return; sleep 0.3; done
 }
 

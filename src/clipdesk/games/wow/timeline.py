@@ -1,0 +1,197 @@
+"""WoW's combat logs as the timeline the page draws.
+
+Lanes: where you are (zone spans; battleground, arena or instance), loading screens (Client.log, latest
+launch only), boss pulls, group (party names or raid size, from the unit flags on every line), action (your
+damage and healing out, damage taken in, per second) and moments (killing blows, deaths, honor kills,
+interrupts, big crits, mob kills, battleground and dungeon entries, boss kills).
+"""
+
+import re
+import threading
+from dataclasses import dataclass
+from datetime import datetime
+from pathlib import Path
+
+from .parse import Log, kind_of
+
+LOGFILE = re.compile(r"^WoWCombatLog-(\d{6}_\d{6})\.txt$")
+LOADING = re.compile(r"^(\d\d)/(\d\d) (\d\d):(\d\d):(\d\d\.\d+)\s+Loading Screen (Enable|Disable)")
+MULTI_GAP = 10.0   # killing blows this close together make a double, triple...
+BIG_SHARE = 0.03   # big hits: your top 3% crits in the window...
+BIG_GAP = 20.0     # ...at most one per 20 s
+GROUP_STEP = 60.0  # the group lane is worked out in steps this long
+
+
+@dataclass(frozen=True)
+class Window:
+    """A stretch of wall-clock time; what comes out is in seconds from its start."""
+    t0: float
+    dur: float
+
+    @property
+    def t1(self) -> float:
+        return self.t0 + self.dur
+
+    def rel(self, wall: float) -> float:
+        return round(wall - self.t0, 3)
+
+    def clip(self, a: float, b: float) -> tuple[float, float] | None:
+        """The part of wall-clock a..b that is inside the window, if any."""
+        return (self.rel(max(a, self.t0)), self.rel(min(b, self.t1))) if b > self.t0 and a < self.t1 else None
+
+
+def _location(logs: list[Log], w: Window) -> list[dict]:
+    """Zone spans, cut at logouts and at the end of each log."""
+    marks = sorted([(at, 0, inst, name) for lg in logs for at, inst, name in lg.zones] +
+                   [(a, 1, "", "") for lg in logs for a, _ in lg.breaks] +
+                   [(lg.last_at, 1, "", "") for lg in logs if lg.last_at])
+    spans, cur = [], None
+    for at, is_break, inst, name in marks:
+        if cur and (is_break or name != cur[2]):
+            spans.append((cur[0], at, cur[2], cur[1]))
+            cur = None
+        if not is_break and cur is None:
+            cur = (at, inst, name)
+    out = []
+    for a, b, name, inst in spans:
+        if (c := w.clip(a, b)) and c[1] - c[0] >= 3:  # shorter ones are hops through a loading screen
+            out.append({"a": c[0], "b": c[1], "name": name, "kind": kind_of(inst, name)})
+    return out
+
+
+def _fights(logs: list[Log], w: Window) -> list[dict]:
+    out = []
+    for lg in logs:
+        for a, b, boss, ok, _ in lg.fights:
+            if c := w.clip(a, b if b is not None else lg.last_at):
+                out.append({"a": c[0], "b": c[1], "name": boss, "ok": ok})
+    return sorted(out, key=lambda x: x["a"])
+
+
+def _group(logs: list[Log], w: Window) -> list[dict]:
+    """Who was with you, step by step, merged into spans with the same people."""
+    intervals: dict[tuple[str, str], list] = {}
+    for lg in logs:
+        for key, ivs in lg.seen.items():
+            intervals.setdefault(key, []).extend(ivs)
+    out, prev = [], ""
+    for i in range(int(w.dur // GROUP_STEP) + 1):
+        a = w.t0 + i * GROUP_STEP
+        b = min(w.t1, a + GROUP_STEP)
+        here = {k for k, ivs in intervals.items() if any(x <= b and y >= a for x, y in ivs)}
+        names = sorted({n for n, _ in here})
+        raid = len(names)
+        # who is in a raid's log range changes every minute, so a raid is one span with its largest count
+        key = "raid" if raid > 5 else ", ".join(names)
+        if key and key == prev:
+            out[-1]["b"], out[-1]["raid"] = w.rel(b), max(out[-1]["raid"], raid)
+        elif key:
+            party = sorted(n for n, kind in here if kind == "party") if raid > 5 else names
+            out.append({"a": w.rel(a), "b": w.rel(b), "party": party, "raid": raid})
+        prev = key
+    for g in out:
+        g["label"] = f"Raid · up to {g['raid']} players" if g["raid"] > 5 else "Party: " + ", ".join(g["party"])
+    return out
+
+
+def _heat(logs: list[Log], w: Window) -> dict:
+    """Your output and the damage you took, per second of the window."""
+    n = max(0, int(w.dur) + 1)
+    out, taken = [0] * n, [0] * n
+    for lg in logs:
+        for src, dst in ((lg.out, out), (lg.inc, taken)):
+            for sec, amount in src.items():
+                i = int(sec - w.t0)
+                if 0 <= i < n:
+                    dst[i] += amount
+    return {"out": out, "in": taken}
+
+
+def _moments(logs: list[Log], w: Window, location: list[dict], fights: list[dict]) -> list[dict]:
+    out, streak, last_kill = [], 0, None
+    for e in sorted((e for lg in logs for e in lg.moments), key=lambda e: e["at"]):
+        if e["kind"] == "kill":  # a streak can start before the window
+            streak = streak + 1 if last_kill is not None and e["at"] - last_kill <= MULTI_GAP else 1
+            last_kill = e["at"]
+        if w.t0 <= e["at"] <= w.t1:
+            x = {k: v for k, v in e.items() if k != "at"}
+            x["t"] = w.rel(e["at"])
+            if e["kind"] == "kill" and streak > 1:
+                x["multi"] = streak
+            out.append(x)
+    crits = sorted((c for lg in logs for c in lg.crits if w.t0 <= c[0] <= w.t1), key=lambda c: -c[1])
+    if len(crits) >= 20:
+        big: list[tuple[float, int, str]] = []
+        for at, amount, spell in crits[:max(1, int(len(crits) * BIG_SHARE))]:
+            if all(abs(at - b[0]) > BIG_GAP for b in big):
+                big.append((at, amount, spell))
+        out += [{"t": w.rel(at), "kind": "big", "who": spell, "amount": amount} for at, amount, spell in big]
+    out += [{"t": s["a"], "kind": "zone", "who": s["name"]} for s in location if s["kind"] != "world" and s["a"] > 0]
+    out += [{"t": f["b"], "kind": "boss", "who": f["name"]} for f in fights if f["ok"] and f["b"] < w.dur]
+    return sorted(out, key=lambda m: m["t"])
+
+
+class CombatLogs:
+    """Every combat log of one WoW install, kept up to date as WoW writes."""
+
+    def __init__(self, wow: Path):
+        self.wow = wow
+        self._lock = threading.Lock()
+        self._logs: dict[str, Log] = {}
+
+    def folder(self) -> Path:
+        """Logs is right inside the install folder or in a flavour folder (_retail_, _classic_, ...): the one
+        written to last."""
+        found = [d for d in [self.wow / "Logs", *self.wow.glob("_*_/Logs")] if d.is_dir()]
+        return max(found, key=lambda d: d.stat().st_mtime, default=self.wow / "Logs")
+
+    def _covering(self, folder: Path, w: Window) -> list[Log]:
+        """Up-to-date logs that may cover the window: started before its end and still written after its start."""
+        out = []
+        for p in folder.glob("WoWCombatLog-*.txt") if folder.is_dir() else []:
+            m = LOGFILE.match(p.name)
+            try:
+                if not m or datetime.strptime(m[1], "%m%d%y_%H%M%S").timestamp() > w.t1 or p.stat().st_mtime < w.t0:
+                    continue
+            except (ValueError, OSError):
+                continue
+            log = self._logs.get(str(p)) or self._logs.setdefault(str(p), Log(p))
+            log.update()
+            out.append(log)
+        return out
+
+    def build(self, t0: float, dur: float) -> dict:
+        w = Window(t0, dur)
+        folder = self.folder()
+        with self._lock:
+            logs = self._covering(folder, w)
+            location, fights = _location(logs, w), _fights(logs, w)
+            loading = [{"a": c[0], "b": c[1]} for a, b in _loading(folder, datetime.fromtimestamp(t0).year)
+                       if (c := w.clip(a, b))]
+            return {"location": location, "loading": loading, "fights": fights, "group": _group(logs, w),
+                    "heat": _heat(logs, w), "moments": _moments(logs, w, location, fights)}
+
+
+def _loading(folder: Path, year: int) -> list[tuple[float, float]]:
+    """Loading screens from Client.log. WoW rewrites it every launch, so only the latest launch has them,
+    and its lines carry no year."""
+    out: list[tuple[float, float]] = []
+    start = None
+    try:
+        lines = (folder / "Client.log").read_text(errors="replace").splitlines()
+    except OSError:
+        return out
+    for line in lines:
+        m = LOADING.match(line)
+        if not m:
+            continue
+        try:
+            at = datetime(year, int(m[1]), int(m[2]), int(m[3]), int(m[4])).timestamp() + float(m[5])
+        except ValueError:
+            continue
+        if m[6] == "Enable":
+            start = start or at
+        elif start is not None:
+            out.append((start, at))
+            start = None
+    return out
