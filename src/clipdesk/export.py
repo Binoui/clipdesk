@@ -35,7 +35,8 @@ class Inbox:
                 meta = json.loads(j.read_text())
             except (OSError, ValueError):
                 continue
-            if (self.path / meta.get("file", "")).exists():
+            file = meta.get("file") if isinstance(meta, dict) else None
+            if isinstance(file, str) and (self.path / file).is_file():
                 out.append(meta)
         return out
 

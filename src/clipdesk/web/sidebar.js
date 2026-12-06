@@ -8,7 +8,6 @@ import { s, emit, isCur, on } from './state.js';
 
 const LIVE = '<span class="badge live">LIVE</span>';
 
-// "AV ×4 · WSG · 27 kills · 2 multi-kills": a part's or a clip's places and counts, in its game's words
 function summaryText(x) {
   if (!x || !x.places) return '';
   return [...x.places.map(p => esc(p.name) + (p.n > 1 ? ` ×${p.n}` : '')),

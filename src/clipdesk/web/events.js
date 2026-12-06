@@ -14,20 +14,10 @@ export const leadOf = e => e.kind === 'tag' ? TAG_LEAD : LEAD;
 
 export const evText = (e, short) => e.kind !== 'tag' ? e.text : short ? 'Your tag' : 'Your tag (the play is just before it)';
 
-// One game's tables from /api/games (s.games), ready to draw from. A game that isn't there, because its session's
-// game file names one this version doesn't know, has no lanes and only your tags.
-//   lanes   Map id -> lane as /api/games gives it, its span kinds by id
-//   kinds   Map id -> kind, your tags among them
-//   chips   the kinds with a chip, picked ones first, each group in table order
-//   picked  the ids of the picked chips: what the list shows until you pick
-//   legend  the kinds with a legend label, in table order
-//   rank    Map id -> draw and hover rank: kinds without a mark lowest, then the marked from the table's end up,
-//           your tags highest
-//   places  { id, kinds, between } of the lane whose spans head the moment list, or null
 const made = new Map();
 export function tablesOf(id) {
   if (made.has(id)) return made.get(id);
-  const g = s.games[id] || { title: id, lanes: [], kinds: [] };
+  const g = Object.hasOwn(s.games, id) ? s.games[id] : { title: id, lanes: [], kinds: [] };
   const kinds = g.kinds.map(k => k.id === 'tag' ? TAG : k);
   if (!kinds.includes(TAG)) kinds.push(TAG);
   const others = kinds.filter(k => k !== TAG), chips = kinds.filter(k => k.chip);

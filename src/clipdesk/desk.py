@@ -58,7 +58,11 @@ class Desk:
     def _clip(self, meta: dict) -> dict:
         """A clip's .json and what it holds, in its game's words. A clip that names no game was cut before games
         were recorded, from a session of the store's default game."""
-        counts = self._timeline_for(meta.get("game", Session.game)).headline(meta.get("events") or [])
+        game = meta.get("game", Session.game)
+        events = meta.get("events")
+        counts = []
+        if isinstance(game, str) and isinstance(events, list):
+            counts = self._timeline_for(game).headline([event for event in events if isinstance(event, dict)])
         return {**meta, "summary": {"places": [], "counts": counts}}
 
     def games(self) -> dict:

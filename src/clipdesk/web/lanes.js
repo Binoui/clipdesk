@@ -75,10 +75,8 @@ on(LAYOUT + ' timeline clips', draw);
 
 const markNear = t => eventNear(s.events, t, width() / span(), true);
 
-// the first span at t that is drawn over the others (over) or one of the others (!over)
 const spanAt = (decl, list, t, over) => list.find(x => !!decl.kinds[x.kind].over === over && x.a <= t && t <= x.b);
 
-// what the lane says at time t, for the hover preview
 function tip(key, t) {
   if (key === 'moments') { const e = markNear(t); return e ? evText(e) : ''; }
   const data = s.tl.lanes[key], decl = s.game.lanes.get(data.id);

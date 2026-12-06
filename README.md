@@ -118,9 +118,9 @@ Rules that keep it small:
 - No runtime dependencies and no build step: the server is the standard library, the page is plain modules.
 - The API and the page only speak part seconds. Every conversion goes through `clock.py`.
 - A page module never calls another one to redraw. It changes `state.js` and says what changed.
-- Only `store.py` knows the session layout, and only `games/` knows a game. The page draws what a game
-  declares and holds no game's names, labels or colours. The session's `game` file selects the game. Older
-  sessions without that file use WoW.
+- Only `store.py` knows the session layout. It reads the session's `game` file and uses `wow` for older
+  sessions without one. `config.py` holds WoW's environment defaults.
+- Game-specific timeline behaviour and presentation live in `games/`. The page draws what each game declares.
 
 `web/hls.min.js` is [hls.js](https://github.com/video-dev/hls.js) (Apache-2.0).
 
@@ -138,6 +138,8 @@ between wall-clock `t0` and `t0 + dur`, in seconds from `t0`:
  "moments": [{"t": 36.0, "kind": "kill", "who": "Bar", "multi": 2}, ...]}
 ```
 
-Every kind the builder emits has to be in the game's tables. The server words each span and moment with its
-kind's sentence, and `/api/timeline` fails on a kind the tables don't have. `GET /api/games` gives the page the
-tables, and `GET /api/timeline` gives it every declared lane, in order, already worded.
+Every kind the builder emits has to be in the game's tables. A span's `label` is optional. A moment's
+sentence may read fields specific to its kind, such as `who`. Emit each field the sentence reads.
+The `tag` kind is reserved for your tags. An undeclared kind makes `/api/timeline` fail.
+`GET /api/games` gives the page the tables. `GET /api/timeline` gives the page every declared lane in order
+with its text ready to display.

@@ -31,7 +31,6 @@ export const s = {
   selUndo: [], selRedo: [],
   tl: null,                    // /api/timeline for it: the game's lanes in order (a heat lane also gets busy and norm)
   events: [],                  // its moments and your tags, by time: { t, kind, text?, multi? }
-  kinds: null,                 // the kinds of moments the sidebar lists, once you pick; until then the game's picked chips
   shown: [],                   // the events it lists; N walks these
   side: 'sessions',            // what the sidebar shows: 'sessions' or 'moments'
   exporting: '',               // what the export is doing, while there is one

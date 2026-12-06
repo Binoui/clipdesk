@@ -1,7 +1,9 @@
 """The games clipdesk records, and what each one puts on the timeline.
 
 A game is one entry in GAMES, made in its own folder: how to spot it and record its sound, a builder for its
-timeline, and two tables the page draws that timeline from. Nothing outside games/ knows a game.
+timeline, and two tables the page draws that timeline from. Game-specific timeline behaviour and presentation
+live in games/. For older sessions, store.py uses wow when the game file is missing. config.py holds WoW's
+environment defaults.
 
 The builder's build(t0, dur) says what happened from wall-clock t0 to t0 + dur, in seconds from t0:
 
@@ -11,10 +13,10 @@ The builder's build(t0, dur) says what happened from wall-clock t0 to t0 + dur, 
     heat lane    {"up": [n, ...], "down": [n, ...]}, one value per second, int(dur) + 1 of each
     moment       {"t": 36.0, "kind": "kill", "who": "Bar", "multi": 2}, sorted by t
 
-A lane left out is empty. Every kind a builder emits is in its game's tables: the server words each span and
-moment with its kind, and the page has no look for a kind it wasn't given. A moment's fields other than t and
-kind are its kind's own: its sentence reads them and exported clips keep them as they are. multi (2, 3...) is a
-moment's place in a streak: the page rings it and the session list counts streaks.
+A lane left out is empty. Every kind a builder emits is in its game's tables. The server words each span and
+moment with its kind. A moment's sentence may read fields specific to its kind, such as who. The builder
+must emit the fields the sentence reads. Exported clips keep those fields. The tag kind is reserved for your
+tags. multi (2, 3...) is a moment's place in a streak: the page rings it and the session list counts streaks.
 
 The tables:
 
@@ -167,8 +169,8 @@ def _kind(k: Kind) -> dict:
             "overview": k.overview, "legend": k.legend, "multi": k.multi and k.multi.legend, "chip": chip}
 
 
-# The page's formats (web/format.js), for numbers and lengths in a game's sentences. JS rounds half up, and
-# toFixed rounds the exact value of the double, which Python's round() and f"{x:.1f}" do not.
+# Python and JS both format the double nearest 1.15 as 1.1 at one decimal place. They differ on exact ties
+# such as 1.25, where JS rounds half up.
 
 def _round(x: float) -> int:
     return floor(x) + (x - floor(x) >= 0.5)

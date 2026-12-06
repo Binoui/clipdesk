@@ -10,23 +10,32 @@ import { s, clockAt, emit, on, pieceAt, savedClips, thumbUrl } from './state.js'
 
 const BLANK = 'data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==';
 
-try { const k = JSON.parse(localStorage.getItem('clipdesk.kinds')); if (Array.isArray(k)) s.kinds = k; } catch (e) {}
+const picksByGame = new Map();
+const pickKey = id => id === 'wow' ? 'clipdesk.kinds' : 'clipdesk.kinds.' + id;
 
-// the kinds the list shows: yours once you have picked, else the game's picked chips
-const picks = () => s.kinds || s.game.picked;
+function picks() {
+  const { id, picked } = s.game;
+  if (!picksByGame.has(id)) {
+    let saved;
+    try { saved = JSON.parse(localStorage.getItem(pickKey(id))); } catch (e) {}
+    picksByGame.set(id, Array.isArray(saved) ? saved : picked);
+  }
+  return picksByGame.get(id);
+}
 
 function chips() {
-  const box = $('chips');
+  const box = $('chips'), picked = picks();
   box.innerHTML = '';
   for (const k of s.game.chips) {
     const n = s.events.filter(e => e.kind === k.id).length, b = document.createElement('button');
     b.className = 'chip'; b.type = 'button'; b.dataset.key = 'chip:' + k.id; b.disabled = !n;
-    b.setAttribute('aria-pressed', picks().includes(k.id));
+    b.setAttribute('aria-pressed', picked.includes(k.id));
     b.innerHTML = `${dot(k)}${esc(k.chip.label)}<span class="n">${n}</span>`;
     b.onclick = () => {
       const p = picks();
-      s.kinds = p.includes(k.id) ? p.filter(x => x !== k.id) : [...p, k.id];
-      try { localStorage.setItem('clipdesk.kinds', JSON.stringify(s.kinds)); } catch (e) {}
+      const next = p.includes(k.id) ? p.filter(x => x !== k.id) : [...p, k.id];
+      picksByGame.set(s.game.id, next);
+      try { localStorage.setItem(pickKey(s.game.id), JSON.stringify(next)); } catch (e) {}
       emit('kinds');
     };
     box.appendChild(b);
@@ -49,9 +58,9 @@ function nothingListed() {
 
 let drawn = '', current = -2;
 function list() {
-  const box = $('moments'), saved = savedClips();
+  const box = $('moments'), saved = savedClips(), picked = picks();
   const isSaved = e => saved.some(b => b.a - 1 <= e.t && e.t <= b.b + 1);
-  s.shown = s.events.filter(e => picks().includes(e.kind) && e.t <= s.dur + 1);
+  s.shown = s.events.filter(e => picked.includes(e.kind) && e.t <= s.dur + 1);
   const sig = JSON.stringify([s.cur, !!s.tl, s.shown.map(e => [e.t, e.kind, isSaved(e)])]);
   if (sig === drawn) return;
   drawn = sig;

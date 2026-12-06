@@ -1,7 +1,10 @@
 """Sessions, parts, splits and tags, as the page gets them."""
 
+import json
+import sys
 import time
 
+import conftest
 from conftest import SKEW, START, T0, CombatLog, foe, folder_size, make_session, session_name
 
 NAME = session_name(START)
@@ -81,6 +84,62 @@ def test_games_lists_each_game_and_its_tables(desk):
         "kill", "death", "big", "interrupt", "tag", "hk", "mob", "boss", "zone"]
     assert [k["chip"]["label"] for k in wow["kinds"] if k.get("chip")] == [
         "Kills", "Deaths", "Big hits", "Interrupts", "Bosses"]
+
+
+def test_state_skips_unlabeled_places(desk, monkeypatch):
+    make_session(desk.root, game="synthetic")
+    serve = """
+from clipdesk.cli import main
+from clipdesk.games import GAMES, Game, Places, SpanKind, Spans
+
+class Timeline:
+    def build(self, t0, dur):
+        return {"lanes": {"where": [
+            {"a": 0.0, "b": 10.0, "kind": "arena"},
+            {"a": 10.0, "b": 20.0, "kind": "lobby", "label": "Lobby"},
+        ]}, "moments": []}
+
+where = Spans("where", "Where", (
+    SpanKind("arena", lambda span: "Arena", "red"),
+    SpanKind("lobby", lambda span: "Lobby", "blue", minor=True),
+), places=Places("Between places"))
+GAMES["synthetic"] = Game("synthetic", "Synthetic", lambda cfg: (), lambda cfg: "",
+                          lambda cfg: Timeline(), lanes=(where,))
+main()
+"""
+    monkeypatch.setattr(conftest, "SERVE", [sys.executable, "-c", serve, "serve"])
+
+    state = desk.get("/api/state")
+    assert state.status == 200
+    [session] = state.json()["sessions"]
+    assert session["parts"][0]["summary"] == {"places": [{"name": "Lobby", "n": 1}], "counts": []}
+
+
+def test_state_lists_clips_with_malformed_count_fields(desk):
+    make_session(desk.root)
+    desk.inbox.mkdir()
+    sidecars = {
+        "bad-events": {"events": [0]},
+        "bad-game": {"game": {}, "events": [{"kind": "kill"}]},
+        "bad-event-list": {"events": 10},
+        "mixed-events": {"events": [0, {"kind": "kill"}]},
+    }
+    for name, meta in sidecars.items():
+        file = f"{name}.mp4"
+        (desk.inbox / file).touch()
+        (desk.inbox / f"{name}.json").write_text(json.dumps({"file": file, **meta}))
+    state = desk.get("/api/state")
+    assert state.status == 200
+    assert state.json()["sessions"][0]["name"] == NAME
+    assert {c["file"]: c["summary"]["counts"] for c in state.json()["clips"]} == {
+        "bad-events.mp4": [],
+        "bad-game.mp4": [],
+        "bad-event-list.mp4": [],
+        "mixed-events.mp4": [{"n": 1, "one": "kill", "many": "kills"}],
+    }
+    (desk.inbox / "not-an-object.json").write_text("[]")
+    (desk.inbox / "bad-file.json").write_text('{"file": null}')
+    assert desk.get("/api/state").json()["clips"] == state.json()["clips"]
 
 
 def test_newest_session_first_and_other_files_ignored(desk):

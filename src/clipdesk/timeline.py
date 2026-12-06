@@ -70,7 +70,7 @@ class Timelines:
         if not lane:
             return []
         kinds = {k.id: k for k in lane.kinds}
-        spans = [x for x in lanes.get(lane.id, []) if not kinds[x["kind"]].over]
+        spans = [x for x in lanes.get(lane.id, []) if x.get("label") and not kinds[x["kind"]].over]
         seen: dict[str, int] = {}
         for x in spans:
             if not kinds[x["kind"]].minor:
