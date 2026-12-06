@@ -140,10 +140,14 @@ def _active_weapon(weapons: dict) -> str | None:
     return reloading
 
 
+def _invalid_json_constant(name: str) -> None:
+    raise ValueError(f"{name} is outside JSON")
+
+
 def check(body: bytes, token: str) -> Payload:
     """Validate an incoming GSI HTTP POST body and parse only the fields the contract reads."""
     try:
-        doc = json.loads(body)
+        doc = json.loads(body, parse_constant=_invalid_json_constant)
     except (ValueError, RecursionError):
         raise Refused(400, "not JSON")
     if not isinstance(doc, dict):

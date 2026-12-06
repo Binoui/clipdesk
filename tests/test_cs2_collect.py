@@ -183,6 +183,7 @@ def test_wrong_token_non_cs2_and_bad_requests_refused_and_write_nothing(tmp_path
         assert client.send(snapshot(round_phase="live"), token="")[0] == 401
         assert client.send(snapshot(appid=570, round_phase="live"))[0] == 403
         assert client.post_raw(b"not json")[0] == 400
+        assert client.post_raw(b'{"value": NaN}')[0] == 400
         assert client.post_raw(b"[]")[0] == 400
         assert client.post_raw(b"", method="GET")[0] == 405
         assert not (session.path / "events.jsonl").exists()
