@@ -167,6 +167,7 @@ class HlsSession(Session):
                 if isinstance(event, dict) and isinstance(event.get("kind"), str):
                     at = event.get("at")
                     if type(at) in (int, float) and isfinite(at):
+                        json.dumps(event, ensure_ascii=False).encode("utf-8")
                         events.append(event)
             except (ValueError, OverflowError, RecursionError):
                 continue

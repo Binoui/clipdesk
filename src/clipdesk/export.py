@@ -59,7 +59,8 @@ def clip_events(timelines: Timelines, session: Session, a: float, b: float, clip
 
 
 def write(meta: dict, clip: Path) -> None:
-    clip.with_suffix(".json").write_text(json.dumps(meta, indent=2, ensure_ascii=False) + "\n")
+    data = (json.dumps(meta, indent=2, ensure_ascii=False) + "\n").encode("utf-8")
+    clip.with_suffix(".json").write_bytes(data)
 
 
 def export(inbox: Inbox, timelines: Timelines, session: Session, part: Part, start: float, end: float,

@@ -29,6 +29,10 @@ class Round:
     span: Span
     kills: int = 0
 
+    def close(self, at: float, result: object = None) -> None:
+        self.span.end = at
+        self.span.kind = result if result in ("won", "lost") else "over"
+
 
 def build(events: list[dict], t0: float, dur: float) -> dict:
     clock = Clock(t0)
@@ -44,21 +48,19 @@ def build(events: list[dict], t0: float, dur: float) -> dict:
                     maps[-1].end = at
                 maps.append(Span(at, name, "map"))
                 if current:
-                    current.span.end = at
+                    current.close(at)
                     current = None
             case {"kind": "round", "number": int(number), "phase": "freezetime" | "live"} if type(number) is int and number > 0:
                 if current and current.number == number:
                     continue
                 if current:
-                    current.span.end = at
+                    current.close(at)
                 span = Span(at, str(number), "open")
                 rounds.append(span)
                 current = Round(number, span)
             case {"kind": "round", "number": int(number), "phase": "over"} if type(number) is int:
                 if current and current.number == number:
-                    current.span.end = at
-                    if (result := event.get("result")) in ("won", "lost"):
-                        current.span.kind = result
+                    current.close(at, event.get("result"))
                     current = None
             case {"kind": "kill"}:
                 weapon, headshot = event.get("weapon"), event.get("headshot")

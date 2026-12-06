@@ -81,8 +81,9 @@ variable is passed on to both background services.
 | `CLIPDESK_HOST` | (any) | only autostart on the machine with this hostname |
 | `GSR_MONITOR` | DP-3 if present, else the focused one | monitor to record (`hyprctl monitors`) |
 
-If your clips are silent, check the application's name with `gpu-screen-recorder --list-application-audio`
-and set `CLIPDESK_AUDIO` to it.
+If your WoW clips are silent, check the application's name with `gpu-screen-recorder --list-application-audio`
+and set `CLIPDESK_AUDIO` to it. Counter-Strike 2 records the PipeWire application `Counter-Strike 2`, a name
+not yet checked in a real match.
 
 Logs: `journalctl --user -u wow-recorder -u clipdesk -f`.
 

@@ -45,11 +45,11 @@ def test_full_session(desk):
             {"a": 26.0, "b": 36.0, "kind": "open", "label": "1", "tip": "Round 1 · Open"}]},
     ]
     assert tl["moments"] == [
-        {"t": 3.0, "kind": "kill", "text": "Kill with AK47 · Headshot"},
-        {"t": 5.0, "kind": "kill", "text": "2 kills with AK47", "multi": 2},
-        {"t": 7.0, "kind": "kill", "text": "3 kills with AK47", "multi": 3},
-        {"t": 9.0, "kind": "kill", "text": "4 kills with AK47", "multi": 4},
-        {"t": 11.0, "kind": "kill", "text": "Ace with AK47", "multi": 5},
+        {"t": 3.0, "kind": "kill", "text": "Kill · AK47 · Headshot"},
+        {"t": 5.0, "kind": "kill", "text": "2 kills · AK47", "multi": 2},
+        {"t": 7.0, "kind": "kill", "text": "3 kills · AK47", "multi": 3},
+        {"t": 9.0, "kind": "kill", "text": "4 kills · AK47", "multi": 4},
+        {"t": 11.0, "kind": "kill", "text": "Ace · AK47", "multi": 5},
         {"t": 13.0, "kind": "bomb", "text": "Bomb planted"},
         {"t": 17.0, "kind": "death", "text": "You died"},
         {"t": 19.0, "kind": "bomb", "text": "Bomb exploded"},
@@ -72,7 +72,7 @@ def test_part_clips_spans_and_keeps_a_rounds_streak(desk):
     assert [(x["a"], x["b"]) for lane in first["lanes"] for x in lane["spans"]] == [(0.0, 12.0), (10.0, 12.0)]
     assert [(x["a"], x["b"]) for lane in second["lanes"] for x in lane["spans"]] == [(0.0, 24.0), (0.0, 10.0)]
     assert [moment["t"] for moment in first["moments"]] == [11.0]
-    assert second["moments"] == [{"t": 9.0, "kind": "kill", "text": "2 kills with AK47", "multi": 2}]
+    assert second["moments"] == [{"t": 9.0, "kind": "kill", "text": "2 kills · AK47", "multi": 2}]
 
 
 def test_cut_line_can_finish_between_requests(desk):
@@ -130,3 +130,43 @@ def test_export_writes_cs2_moments_in_clip_seconds(desk, media):
     assert first == {"kind": "kill", "weapon": "weapon_ak47", "headshot": True, "t": pytest.approx(3.2, abs=0.1)}
     assert second == {"kind": "kill", "weapon": "weapon_glock", "headshot": False,
                       "multi": 2, "t": pytest.approx(11.2, abs=0.1)}
+
+
+def test_closed_round_without_result_is_not_open(desk):
+    session = make_session(desk.root, game="cs2")
+    events = Events(session).add(T0, "map", name="de_mirage")
+    events.add(T0 + 1, "round", number=1, phase="live")
+    events.add(T0 + 8, "round", number=1, phase="over")
+    events.add(T0 + 10, "round", number=2, phase="live")
+    events.add(T0 + 18, "round", number=3, phase="live").write()
+
+    rounds = next(lane["spans"] for lane in timeline(desk)["lanes"] if lane["id"] == "rounds")
+    assert rounds == [
+        {"a": 1.0, "b": 8.0, "kind": "over", "label": "1", "tip": "Round 1"},
+        {"a": 10.0, "b": 18.0, "kind": "over", "label": "2", "tip": "Round 2"},
+        {"a": 18.0, "b": 36.0, "kind": "open", "label": "3", "tip": "Round 3 · Open"},
+    ]
+    tables = desk.get("/api/games").json()["cs2"]
+    round_kinds = next(lane["kinds"] for lane in tables["lanes"] if lane["id"] == "rounds")
+    assert round_kinds["over"]["fill"] != round_kinds["open"]["fill"]
+
+
+@needs_ffmpeg
+def test_lone_surrogate_event_is_skipped_and_clip_exports(desk, media):
+    session = use_media(media, desk.root, game="cs2")
+    path = Events(session).add(T0, "map", name="de_mirage").add(T0 + 1, "round", number=1, phase="live").write()
+    with path.open("ab") as file:
+        file.write((json.dumps({"at": T0 + 4.2, "kind": "kill", "weapon": "weapon_ak47", "headshot": True}) + "\n").encode())
+        file.write(f'{{"at":{T0 + 8.0},"kind":"kill","weapon":"\\ud800","headshot":false}}\n'.encode())
+        file.write((json.dumps({"at": T0 + 12.2, "kind": "kill", "weapon": "weapon_glock", "headshot": False}) + "\n").encode())
+
+    assert timeline(desk)["moments"] == [
+        {"t": 4.2, "kind": "kill", "text": "Kill · AK47 · Headshot"},
+        {"t": 12.2, "kind": "kill", "text": "2 kills · GLOCK", "multi": 2},
+    ]
+    response = desk.post("/api/export", {"name": NAME, "start": 1.5, "end": 21.5, "label": "Surrogate test"})
+    assert response.status == 200, response.body
+    meta = response.json()
+    sidecar = json.loads((desk.inbox / meta["file"]).with_suffix(".json").read_text(encoding="utf-8"))
+    assert sidecar == meta
+    assert [e["weapon"] for e in sidecar["events"]] == ["weapon_ak47", "weapon_glock"]
