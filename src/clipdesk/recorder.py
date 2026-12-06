@@ -124,6 +124,8 @@ class Recorder:
             try:
                 if self.collector is not None:
                     self.collector.close()
+            except Exception as e:
+                log(f"could not close event collector: {e}")
             finally:
                 self.collector = None
                 self.game = None

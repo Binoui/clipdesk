@@ -154,11 +154,9 @@ def test_collector_starts_after_begin_and_stops_before_end(tmp_path, fakes, caps
     assert "de_mirage" in (root / name / "events.jsonl").read_text()
 
     playing[0] = False
+    rec.tick()
     if close_fails:
-        with pytest.raises(OSError, match="collector close failed"):
-            rec.tick()
-    else:
-        rec.tick()
+        assert "could not close event collector: collector close failed" in capsys.readouterr().out
     assert log_order == ["started", "closed"]
     assert not (root / ".live").exists()
 

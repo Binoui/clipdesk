@@ -44,7 +44,8 @@ _VDF_TOKEN = re.compile(r'"((?:[^"\\]|\\.)*)"|//[^\n]*|([{}])|([^\s"{}]+)')
 
 
 def _log(text: str) -> None:
-    print(f"{datetime.now():%H:%M:%S} {text}", flush=True)
+    safe = "".join(c if c.isprintable() else ascii(c)[1:-1] for c in text)
+    print(f"{datetime.now():%H:%M:%S} {safe}", flush=True)
 
 
 class Refused(Exception):
