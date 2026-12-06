@@ -4,7 +4,23 @@ import argparse
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from conftest import SKEW, START, T0, CombatLog, Desk, foe, friend, make_hls, use_media
+from conftest import SKEW, START, T0, CombatLog, Desk, Events, foe, friend, make_hls, use_media
+
+
+def cs2_events(session: Path, t0: float) -> None:
+    events = Events(session).add(t0, "map", name="de_mirage")
+    kills = {1: (3,), 2: (3,), 7: (2, 4, 6, 8), 17: (1, 2, 4, 6, 8)}
+    for number in range(1, 25):
+        at = t0 + (number - 1) * 10
+        events.add(at, "round", number=number, phase="freezetime")
+        events.add(at + 0.5, "round", number=number, phase="live")
+        for offset in kills.get(number, ()):
+            events.add(at + offset, "kill", weapon="weapon_ak47", headshot=offset % 2 == 0)
+        if number == 4:
+            events.add(at + 3, "death").add(at + 5, "bomb", state="planted").add(at + 8, "bomb", state="defused")
+        events.add(at + 9, "round", number=number, phase="over", result="won" if number % 2 else "lost")
+    events.write()
+    (session / "tags").write_text(f"{t0 + 74:.3f}\n")
 
 
 def main() -> None:
@@ -16,12 +32,17 @@ def main() -> None:
 
     legacy_start = START + 3600
     raid_start = START + 7200
+    cs2_start = START + 10800
     with TemporaryDirectory(prefix="clipdesk-media-") as tmp:
         media = Path(tmp)
         make_hls(media / "hls", 60)
         wow = use_media(media, desk.root, game="wow")
         legacy = use_media(media, desk.root, start=legacy_start)
         raid = use_media(media, desk.root, start=raid_start, game="wow")
+        (media / "cs2").mkdir()
+        make_hls(media / "cs2" / "hls", 240)
+        cs2 = use_media(media / "cs2", desk.root, start=cs2_start, game="cs2")
+    cs2_events(cs2, cs2_start + SKEW)
 
     log = CombatLog(desk.logs, T0 - 5)
     log.zone(T0 - 4, 1, "Feralas").zone(T0 + 8, 30, "Alterac Valley")
@@ -53,6 +74,7 @@ def main() -> None:
     print(f"WoW session: {wow.name}")
     print(f"Legacy session: {legacy.name}")
     print(f"Raid session: {raid.name}")
+    print(f"CS2 session: {cs2.name}")
 
 
 if __name__ == "__main__":

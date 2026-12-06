@@ -74,7 +74,7 @@ def test_an_unknown_game_lists_and_has_an_empty_timeline(desk):
 
 def test_games_lists_each_game_and_its_tables(desk):
     r = desk.get("/api/games")
-    assert r.status == 200 and list(r.json()) == ["wow"]
+    assert r.status == 200 and list(r.json()) == ["wow", "cs2"]
     wow = r.json()["wow"]
     assert wow["title"] == "World of Warcraft"
     assert [(lane["id"], lane["label"], lane["type"]) for lane in wow["lanes"]] == [

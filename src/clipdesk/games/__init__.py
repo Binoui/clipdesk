@@ -5,7 +5,8 @@ timeline, and two tables the page draws that timeline from. Game-specific timeli
 live in games/. For older sessions, store.py uses wow when the game file is missing. config.py holds WoW's
 environment defaults.
 
-The builder's build(t0, dur) says what happened from wall-clock t0 to t0 + dur, in seconds from t0:
+A game supplies a builder from Config or an EventTimeline whose build function receives the session's
+events. Both build a window from wall-clock t0 to t0 + dur and return times in seconds from t0:
 
     {"lanes": {lane id: data, ...}, "moments": [moment, ...]}
 
@@ -44,6 +45,11 @@ class Timeline(Protocol):
     def build(self, t0: float, dur: float) -> dict:
         """What happened from wall-clock t0 through t0 + dur, as this module's docstring says."""
         ...
+
+
+@dataclass(frozen=True)
+class EventTimeline:
+    build: Callable[[list[dict], float, float], dict]
 
 
 @dataclass(frozen=True)
@@ -130,7 +136,7 @@ class Game:
     title: str
     procs: Callable[["Config"], tuple[str, ...]]  # process names, any of which running starts a recording
     audio: Callable[["Config"], str]              # the PipeWire application whose sound is recorded
-    timeline: Callable[["Config"], Timeline]
+    timeline: Callable[["Config"], Timeline] | EventTimeline
     lanes: tuple[Spans | Heat, ...] = ()
     kinds: tuple[Kind | str, ...] = ()
 
@@ -195,6 +201,6 @@ def num(x: float) -> str:
     return str(_round(x))
 
 
-from . import wow
+from . import cs2, wow
 
-GAMES = {game.id: game for game in (wow.GAME,)}
+GAMES = {game.id: game for game in (wow.GAME, cs2.GAME)}

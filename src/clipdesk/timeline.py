@@ -3,7 +3,7 @@
 import time
 
 from .config import Config
-from .games import TAG, Game, Heat, Kind, Spans
+from .games import TAG, EventTimeline, Game, Heat, Kind, Spans
 from .store import Part, Session
 
 SUMMARY_TTL = 60.0  # a part's summary is rebuilt at most this often
@@ -18,17 +18,20 @@ class Timelines:
 
     def __init__(self, game: Game | None = None, cfg: Config | None = None):
         self.game = game
-        self.builder = game.timeline(cfg) if game else None
+        source = game.timeline if game else None
+        self.builder = source if isinstance(source, EventTimeline) or source is None else source(cfg)
         self._summaries: dict[tuple[str, int], tuple[float, int, dict]] = {}
 
-    def _build(self, t0: float, dur: float) -> dict:
+    def _build(self, session: Session, t0: float, dur: float) -> dict:
+        if isinstance(self.builder, EventTimeline):
+            return self.builder.build(session.events(), t0, dur)
         return self.builder.build(t0, dur) if self.builder else {"lanes": {}, "moments": []}
 
     def of_part(self, session: Session, part: Part) -> dict:
         """One part's timeline for the page, in part seconds: every lane the game declares, in its order and
         empty or not, the moments worded, and your tags."""
         clock = session.clock(part)
-        built = self._build(clock.wall(0), part.duration)
+        built = self._build(session, clock.wall(0), part.duration)
         end = float("inf") if part.live else part.duration
         return {"game": session.game, "lanes": [_lane(lane, built["lanes"]) for lane in self._lanes()],
                 "moments": [self._moment(m) for m in built["moments"]],
@@ -45,7 +48,7 @@ class Timelines:
 
     def events(self, session: Session, a: float, b: float) -> list[dict]:
         """The game's moments and your tags from session seconds a to b, with t in seconds from a."""
-        evs = self._build(session.clock().wall(a), b - a)["moments"]
+        evs = self._build(session, session.clock().wall(a), b - a)["moments"]
         evs += [{"t": round(t - a, 3), "kind": "tag"} for t in session.tags() if a <= t <= b]
         return sorted(evs, key=lambda e: e["t"])
 
@@ -56,7 +59,7 @@ class Timelines:
         if hit and hit[1] == int(part.duration) and now - hit[0] < (LIVE_TTL if part.live else SUMMARY_TTL):
             return hit[2]
         try:
-            built = self._build(session.clock(part).wall(0), part.duration)
+            built = self._build(session, session.clock(part).wall(0), part.duration)
         except Exception:  # a log problem never costs the list
             return {}
         out = {"places": self._places(built["lanes"]), "counts": self._counts(built["moments"])}

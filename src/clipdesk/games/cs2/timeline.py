@@ -1,0 +1,79 @@
+"""Build CS2's spans and moments for a window of the recording."""
+
+from dataclasses import dataclass
+from math import inf
+
+from ...clock import Clock
+
+BOMB_TEXT = {"planted": "Bomb planted", "defused": "Bomb defused", "exploded": "Bomb exploded"}
+
+
+@dataclass
+class Span:
+    start: float
+    label: str
+    kind: str
+    end: float = inf
+
+    def clip(self, clock: Clock, end: float) -> dict | None:
+        a, b = max(self.start, clock.start), min(self.end, end)
+        if a < b:
+            return {"a": round(clock.of_wall(a), 3), "b": round(clock.of_wall(b), 3),
+                    "kind": self.kind, "label": self.label}
+        return None
+
+
+@dataclass
+class Round:
+    number: int
+    span: Span
+    kills: int = 0
+
+
+def build(events: list[dict], t0: float, dur: float) -> dict:
+    clock = Clock(t0)
+    end = clock.wall(dur)
+    maps, rounds, moments = [], [], []
+    current: Round | None = None
+    for event in events:
+        at = event["at"]
+        moment = None
+        match event:
+            case {"kind": "map", "name": str(name)} if name:
+                if maps:
+                    maps[-1].end = at
+                maps.append(Span(at, name, "map"))
+                if current:
+                    current.span.end = at
+                    current = None
+            case {"kind": "round", "number": int(number), "phase": "freezetime" | "live"} if type(number) is int and number > 0:
+                if current and current.number == number:
+                    continue
+                if current:
+                    current.span.end = at
+                span = Span(at, str(number), "open")
+                rounds.append(span)
+                current = Round(number, span)
+            case {"kind": "round", "number": int(number), "phase": "over"} if type(number) is int:
+                if current and current.number == number:
+                    current.span.end = at
+                    if (result := event.get("result")) in ("won", "lost"):
+                        current.span.kind = result
+                    current = None
+            case {"kind": "kill"}:
+                weapon, headshot = event.get("weapon"), event.get("headshot")
+                moment = {"kind": "kill", "weapon": weapon if isinstance(weapon, str) else None,
+                          "headshot": headshot if isinstance(headshot, bool) else None}
+                if current:
+                    current.kills += 1
+                    if current.kills > 1:
+                        moment["multi"] = current.kills
+            case {"kind": "death"}:
+                moment = {"kind": "death"}
+            case {"kind": "bomb", "state": str(state)} if state in BOMB_TEXT:
+                moment = {"kind": "bomb", "state": state}
+        if moment and t0 <= at <= end:
+            moments.append({**moment, "t": round(clock.of_wall(at), 3)})
+    return {"lanes": {"map": [x for span in maps if (x := span.clip(clock, end)) is not None],
+                      "rounds": [x for span in rounds if (x := span.clip(clock, end)) is not None]},
+            "moments": moments}

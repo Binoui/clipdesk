@@ -7,6 +7,7 @@
     game                    the game id, or absent for older WoW sessions
     splits                  piece numbers at which a new part starts, one per line
     tags                    wall-clock times tagged with the hotkey, one per line
+    events.jsonl            game events in wall-clock order, one JSON object per line
     thumbs/00000.jpg        a thumbnail per piece, made when the page first asks for it
   <start time>.mp4          a session from the first version: one file, always one part
   .thumbs/<name>/           thumbnails of those
@@ -15,12 +16,14 @@ A session can be cut into parts. A split is only a mark, so the recording has no
 played and timed as if it were a session of its own.
 """
 
+import json
 import re
 import shutil
 import threading
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime
+from math import isfinite
 from pathlib import Path
 
 from . import ffmpeg
@@ -87,6 +90,10 @@ class Session:
         """Tagged moments, in session seconds."""
         return []
 
+    def events(self) -> list[dict]:
+        """The session's game events in wall-clock order."""
+        return []
+
     def _thumb(self, out: Path, source: list[str]) -> Path:
         if not out.exists():
             out.parent.mkdir(parents=True, exist_ok=True)
@@ -135,6 +142,36 @@ class HlsSession(Session):
         res = (out, "#EXT-X-ENDLIST" in text)
         self.store.pieces_cache[self.name] = (key, res)
         return res
+
+    def events(self) -> list[dict]:
+        """Read complete records. An append can leave the last line unfinished."""
+        path = self.path / "events.jsonl"
+        cache = self.store.events_cache
+        try:
+            st = path.stat()
+            key = (st.st_mtime_ns, st.st_size)
+            hit = cache.get(self.name)
+            if hit and hit[0] == key:
+                return hit[1]
+            lines = path.read_bytes().split(b"\n")
+        except OSError:
+            cache.pop(self.name, None)
+            return []
+
+        events = []
+        for line in lines:
+            if not line:
+                continue
+            try:
+                event = json.loads(line)
+                if isinstance(event, dict) and isinstance(event.get("kind"), str):
+                    at = event.get("at")
+                    if type(at) in (int, float) and isfinite(at):
+                        events.append(event)
+            except (ValueError, OverflowError, RecursionError):
+                continue
+        cache[self.name] = key, events
+        return events
 
     @property
     def start(self) -> float:
@@ -203,6 +240,7 @@ class HlsSession(Session):
     def delete(self) -> None:
         shutil.rmtree(self.path)
         self.store.pieces_cache.pop(self.name, None)
+        self.store.events_cache.pop(self.name, None)
 
     def url(self, part: Part) -> str:
         return f"/s/{self.name}/part{part.index}.m3u8"
@@ -280,6 +318,7 @@ class Store:
     def __init__(self, root: Path):
         self.root = root
         self.pieces_cache: dict[str, tuple[tuple[float, int], tuple[list[Piece], bool]]] = {}
+        self.events_cache: dict[str, tuple[tuple[int, int], list[dict]]] = {}
         self.split_lock = threading.Lock()
         self.thumb_slots = threading.Semaphore(3)
 
