@@ -121,7 +121,8 @@ def test_another_games_process_starts_its_own_session(tmp_path, fakes):
         rec.stop()
 
 
-def test_collector_starts_after_begin_and_stops_before_end(tmp_path, fakes, capsys):
+@pytest.mark.parametrize("close_fails", [False, True])
+def test_collector_starts_after_begin_and_stops_before_end(tmp_path, fakes, capsys, close_fails):
     fakes("gpu-screen-recorder", FAKE_GSR)
     root = tmp_path / "sessions"
     log_order: list[str] = []
@@ -130,6 +131,8 @@ def test_collector_starts_after_begin_and_stops_before_end(tmp_path, fakes, caps
         def close(self) -> None:
             assert (root / ".live").is_file()
             log_order.append("closed")
+            if close_fails:
+                raise OSError("collector close failed")
 
     def start_collector(cfg, emit):
         live = (root / ".live").read_text().strip()
@@ -151,7 +154,11 @@ def test_collector_starts_after_begin_and_stops_before_end(tmp_path, fakes, caps
     assert "de_mirage" in (root / name / "events.jsonl").read_text()
 
     playing[0] = False
-    rec.tick()
+    if close_fails:
+        with pytest.raises(OSError, match="collector close failed"):
+            rec.tick()
+    else:
+        rec.tick()
     assert log_order == ["started", "closed"]
     assert not (root / ".live").exists()
 

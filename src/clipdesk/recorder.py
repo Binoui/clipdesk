@@ -119,15 +119,15 @@ class Recorder:
                     log("recorder did not stop, killing it")
                     self.gsr.kill()
                     self.gsr.wait()
-                self.gsr = None
         finally:
-            if self.collector:
-                try:
+            self.gsr = None
+            try:
+                if self.collector is not None:
                     self.collector.close()
-                finally:
-                    self.collector = None
-            self.game = None
-            self.store.end()
+            finally:
+                self.collector = None
+                self.game = None
+                self.store.end()
 
 
 def watch(cfg: Config) -> None:

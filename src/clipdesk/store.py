@@ -36,13 +36,11 @@ PIECE = re.compile(r"^(init\.mp4|seg\d+\.m4s)$")
 FILE_STEP = 6.0  # thumbnail spacing for single-file sessions, which have no pieces
 
 
-def _event_line(event: dict) -> bytes:
+def _valid_event(event: object) -> bool:
     if not isinstance(event, dict) or not isinstance(event.get("kind"), str):
-        raise ValueError(f"not an event: {event!r}")
+        return False
     at = event.get("at")
-    if type(at) not in (int, float) or not isfinite(at):
-        raise ValueError(f"event time must be finite: {event!r}")
-    return (json.dumps(event, ensure_ascii=False, separators=(",", ":"), allow_nan=False) + "\n").encode("utf-8")
+    return type(at) in (int, float) and isfinite(at)
 
 
 class NotFound(Exception):
@@ -174,8 +172,9 @@ class HlsSession(Session):
                 continue
             try:
                 event = json.loads(line)
-                _event_line(event)
-                events.append(event)
+                if _valid_event(event):
+                    json.dumps(event, ensure_ascii=False).encode("utf-8")
+                    events.append(event)
             except (ValueError, OverflowError, RecursionError):
                 continue
         cache[self.name] = key, events
@@ -183,14 +182,18 @@ class HlsSession(Session):
 
     def add_events(self, events: list[dict]) -> None:
         """Append game events to events.jsonl in one write. The recorder's collector is its only writer."""
-        data = b"".join(_event_line(event) for event in events)
-        if not data:
+        if not events:
             return
+        if not all(map(_valid_event, events)):
+            raise ValueError("events must have a kind and a finite time")
+        lines = [json.dumps(event, ensure_ascii=False, separators=(",", ":"), allow_nan=False) for event in events]
+        data = ("\n".join(lines) + "\n").encode("utf-8")
         fd = os.open(self.path / "events.jsonl", os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o644)
         try:
-            view = memoryview(data)
-            while view:
-                view = view[os.write(fd, view):]
+            written = os.write(fd, data)
+            if written != len(data):
+                os.ftruncate(fd, os.fstat(fd).st_size - written)
+                raise OSError("short write to events.jsonl")
         finally:
             os.close(fd)
 

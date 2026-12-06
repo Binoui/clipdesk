@@ -37,7 +37,7 @@ _CS2_FOLDER = "Counter-Strike Global Offensive"
 _CFG_REL = Path("game/csgo/cfg")
 _TOKEN_REL = Path(".config/clipdesk/cs2.token")
 _STEAM_ROOTS = (".local/share/Steam", ".steam/steam", ".var/app/com.valvesoftware.Steam/.local/share/Steam")
-_TOKEN_RE = re.compile(r"^[0-9A-Za-z_-]{16,128}$")
+_TOKEN_RE = re.compile(r"[0-9A-Za-z_-]{16,128}")
 _VDF_TOKEN = re.compile(r'"((?:[^"\\]|\\.)*)"|//[^\n]*|([{}])|([^\s"{}]+)')
 
 
@@ -223,9 +223,6 @@ def step(s: State, p: Payload, at: float) -> tuple[State, list[dict]]:
         return None, [_event(at, "map")] if was_open else []
 
     new = s is None or _new_match(s, m, p.prev_map_phase)
-    if new and m.phase == "gameover":
-        return OnMap(m.name, m.phase, m.round, False, None, p.bomb, None), [_event(at, "map")] if was_open else []
-
     old = None if new else s
     opens = [_event(at, "map", name=m.name)] if new else []
     moments: list[dict] = []
@@ -274,19 +271,17 @@ def step(s: State, p: Payload, at: float) -> tuple[State, list[dict]]:
         overs.append(_event(at, "round", number=cur.number, phase="over", result=_result(p.win_team, cur.team)))
         cur = replace(cur, phase="over")
 
-    if m.phase == "gameover" and old is not None and old.phase != "gameover":
+    if m.phase == "gameover" and (old is None or old.phase != "gameover"):
         ends.append(_event(at, "map"))
 
     completed = m.round if m.round is not None else (old.completed if old else None)
-    if old is not None and old.completed is not None and completed is not None:
-        completed = max(old.completed, completed)
     had_live = (old.had_live if old else False) or m.phase == "live"
     next_counts = now if m.phase == "live" else None
     return OnMap(m.name, m.phase, completed, had_live, cur, p.bomb, next_counts), opens + moments + overs + ends
 
 
 class _Handler(BaseHTTPRequestHandler):
-    # Valve's libcurl client sends Expect: 100-continue above 1 KiB; HTTP/1.1 answers immediately.
+    # BaseHTTPRequestHandler answers Expect: 100-continue only in HTTP/1.1 mode.
     protocol_version = "HTTP/1.1"
     timeout = REQUEST_TIMEOUT
     server: Listener
@@ -381,7 +376,6 @@ class Listener(HTTPServer):
         self.state: State = None
         self._lock = threading.Lock()
         self._closing = False
-        self._closed = False
         self._active: socket.socket | None = None
         super().__init__(("127.0.0.1", port), _Handler)
         self._thread = threading.Thread(
@@ -417,9 +411,8 @@ class Listener(HTTPServer):
 
     def close(self) -> None:
         with self._lock:
-            if self._closed:
+            if self._closing:
                 return
-            self._closed = True
             self._closing = True
             active = self._active
         if active is not None:
@@ -443,7 +436,7 @@ def read_token(cfg: Config) -> str | None:
         token = _token_path(cfg).read_text(encoding="utf-8").strip()
     except (OSError, UnicodeError):
         return None
-    return token if _TOKEN_RE.match(token) else None
+    return token if _TOKEN_RE.fullmatch(token) else None
 
 
 def collect(cfg: Config, emit: Emit) -> Listener:
@@ -548,7 +541,7 @@ def _cfg_token(path: Path) -> str | None:
         return None
     auth = root.get("auth")
     token = auth.get("token") if isinstance(auth, dict) else None
-    return token if isinstance(token, str) and _TOKEN_RE.match(token) else None
+    return token if isinstance(token, str) and _TOKEN_RE.fullmatch(token) else None
 
 
 def _render_cfg(port: int, token: str) -> bytes:
@@ -574,15 +567,15 @@ def _render_cfg(port: int, token: str) -> bytes:
     return text.encode("utf-8")
 
 
-def _atomic_write(path: Path, data: bytes, mode: int) -> None:
-    if path.is_file() and path.read_bytes() == data:
+def _write_private(path: Path, data: bytes) -> None:
+    if path.is_file() and path.stat().st_mode & 0o777 == 0o600 and path.read_bytes() == data:
         return
     path.parent.mkdir(parents=True, exist_ok=True)
     fd, tmp_name = tempfile.mkstemp(prefix=f".{path.name}.", suffix=".tmp", dir=path.parent)
     tmp = Path(tmp_name)
     try:
-        os.fchmod(fd, mode)
         with os.fdopen(fd, "wb") as f:
+            os.fchmod(f.fileno(), 0o600)
             f.write(data)
         os.replace(tmp, path)
     except BaseException:
@@ -596,6 +589,6 @@ def setup(cfg: Config) -> Path:
         raise ValueError(f"invalid CLIPDESK_CS2_PORT: {cfg.cs2_port}")
     cfg_path = _cfg_path(cfg)
     token = read_token(cfg) or _cfg_token(cfg_path) or secrets.token_hex(16)
-    _atomic_write(_token_path(cfg), (token + "\n").encode("utf-8"), 0o600)
-    _atomic_write(cfg_path, _render_cfg(cfg.cs2_port, token), 0o644)
+    _write_private(_token_path(cfg), (token + "\n").encode("utf-8"))
+    _write_private(cfg_path, _render_cfg(cfg.cs2_port, token))
     return cfg_path

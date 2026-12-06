@@ -49,11 +49,11 @@ if you want the timeline lanes.
 ## Games
 
 - **World of Warcraft** reads the game's combat log for zones, bosses, groups, actions, kills, and deaths.
-- **Counter-Strike 2** reads `events.jsonl` in the session folder for maps, rounds, kills, deaths, and bomb
-  events. Run `clipdesk setup cs2` once, then restart Counter-Strike 2 so the game loads
-  `gamestate_integration_clipdesk.cfg` and posts its state to the recorder on `127.0.0.1`. If Steam does not
-  list your install, set `CLIPDESK_CS2` to the `Counter-Strike Global Offensive` folder and run
-  `clipdesk setup cs2` again. Without setup, CS2 still records video with no game lanes.
+- **Counter-Strike 2** collects maps, rounds, kills, deaths, and bomb events while you record.
+  Run `clipdesk setup cs2` once. The command prints the path to the config it installs.
+  Restart the game to load the config. If setup cannot find CS2 through Steam, set
+  `CLIPDESK_CS2` to the `Counter-Strike Global Offensive` folder and run setup again.
+  To use a custom `CLIPDESK_CS2_PORT`, set the same value for setup and the recorder.
 
 ## Update
 
@@ -120,8 +120,8 @@ src/clipdesk/
   games/            the game registry, and what a game declares (its docstring is the contract)
   games/wow/        WoW's tables in __init__.py; its combat log: parse.py reads a file as it grows,
                     timeline.py builds the lanes
-  games/cs2/        CS2's tables and events.jsonl contract in __init__.py; timeline.py builds the lanes;
-                    collect.py collects GSI POSTs and installs the GSI config
+  games/cs2/        CS2's tables and events.jsonl contract in __init__.py
+                    timeline.py builds the lanes. collect.py handles GSI and setup.
   web/              the page: index.html, style.css and one module per part of it (main.js lists them)
 tests/
 

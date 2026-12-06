@@ -120,6 +120,58 @@ def test_spectated_player_kills_ignored_and_local_team_remembered(tmp_path):
     ]
 
 
+def test_map_first_seen_at_gameover(tmp_path):
+    session = Store(tmp_path).begin("cs2")
+    listener = Listener(0, TOKEN, session.add_events)
+    try:
+        client = GsiClient(listener.port, TOKEN)
+        frame = snapshot(map_phase="gameover", map_round=13, round_phase="over")
+        for _ in range(2):
+            assert client.send(frame)[0] == 200
+    finally:
+        listener.close()
+
+    assert _strip_at(_read_events(session.path)) == [
+        {"kind": "map", "name": "de_mirage"},
+        {"kind": "map"},
+    ]
+
+
+def test_short_append_leaves_no_events_and_can_retry(tmp_path, monkeypatch):
+    session = Store(tmp_path).begin("cs2")
+    listener = Listener(0, TOKEN, session.add_events)
+    write = os.write
+
+    def short_write(fd, data):
+        nonlocal short
+        if short:
+            short = False
+            data = bytes(data)
+            return write(fd, data[:data.index(b"\n") + 2])
+        raise OSError("no space left")
+
+    short = True
+    try:
+        client = GsiClient(listener.port, TOKEN)
+        assert client.send(snapshot(map_phase="warmup"))[0] == 200
+        path = session.path / "events.jsonl"
+        before = path.read_bytes()
+        frame = snapshot(round_phase="live", map_name="de_nuke")
+        with monkeypatch.context() as patch:
+            patch.setattr(os, "write", short_write)
+            assert client.send(frame)[0] == 500
+        assert path.read_bytes() == before
+        assert client.send(frame)[0] == 200
+    finally:
+        listener.close()
+
+    assert _strip_at(_read_events(session.path)) == [
+        {"kind": "map", "name": "de_mirage"},
+        {"kind": "map", "name": "de_nuke"},
+        {"kind": "round", "number": 1, "phase": "live"},
+    ]
+
+
 def test_wrong_token_non_cs2_and_bad_requests_refused_and_write_nothing(tmp_path, capsys):
     store = Store(tmp_path / "sessions")
     store.root.mkdir()
@@ -135,18 +187,25 @@ def test_wrong_token_non_cs2_and_bad_requests_refused_and_write_nothing(tmp_path
         assert client.post_raw(b"", method="GET")[0] == 405
         assert not (session.path / "events.jsonl").exists()
 
-        # Expect: 100-continue on a >1 KiB valid POST answers promptly without a 1 s stall.
         big = snapshot(round_phase="live")
         big["auth"] = {"token": TOKEN}
         big["pad"] = "x" * 2048
         raw = json.dumps(big).encode("utf-8")
-        t0 = time.monotonic()
-        conn = http.client.HTTPConnection("127.0.0.1", listener.port, timeout=2.0)
-        conn.request("POST", "/", body=raw, headers={"Content-Type": "application/json", "Expect": "100-continue"})
-        resp = conn.getresponse()
-        resp.read()
-        conn.close()
-        assert resp.status == 200 and time.monotonic() - t0 < 0.5
+        conn = http.client.HTTPConnection("127.0.0.1", listener.port, timeout=1.0)
+        try:
+            conn.putrequest("POST", "/")
+            conn.putheader("Content-Type", "application/json")
+            conn.putheader("Content-Length", str(len(raw)))
+            conn.putheader("Expect", "100-continue")
+            conn.endheaders()
+            with conn.sock.makefile("rb") as response:
+                assert response.readline() == b"HTTP/1.1 100 Continue\r\n"
+                assert response.readline() == b"\r\n"
+            conn.send(raw)
+            with conn.getresponse() as response:
+                assert response.status == 200
+        finally:
+            conn.close()
     finally:
         listener.close()
 
@@ -167,8 +226,6 @@ def test_counters_reset_on_new_map_match_boundaries_and_gaps(tmp_path):
         client = GsiClient(listener.port, TOKEN)
         two_maps_match(client)
 
-        # Second match on same map, batch kills, post-over kill, counter drop, absent match_stats,
-        # full payload gap, halftime intermission, disconnect, and mid-round reconnect.
         extra = [
             (snapshot(map_name="de_nuke", map_phase="warmup", map_round=0, round_phase="live", kills=3), False),
             (snapshot(map_name="de_nuke", map_phase="live", map_round=0, round_phase="freezetime", kills=0, deaths=0, round_killhs=0), False),
@@ -258,7 +315,6 @@ def test_collector_frees_port_on_session_end_and_rebinds(tmp_path, fakes):
             probe.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
             probe.bind(("127.0.0.1", port))
 
-        # Starting a second session binds the same port again and collects cleanly.
         time.sleep(1.1)
         playing[0] = True
         rec.tick()
@@ -291,6 +347,7 @@ def test_setup_writes_cfg_into_fake_steam_library_idempotently_and_fails_cleanly
     token_path = home / ".config/clipdesk/cs2.token"
     token = token_path.read_text(encoding="utf-8").strip()
     assert token and f'"{token}"' in text
+    assert stat.S_IMODE(cfg_path.stat().st_mode) == 0o600
     assert stat.S_IMODE(token_path.stat().st_mode) == 0o600
     mtime_before = cfg_path.stat().st_mtime_ns
 
@@ -300,13 +357,11 @@ def test_setup_writes_cfg_into_fake_steam_library_idempotently_and_fails_cleanly
     assert cfg_path.read_bytes() == first_bytes
     assert cfg_path.stat().st_mtime_ns == mtime_before
 
-    # Legacy libraryfolders.vdf format is supported too.
     legacy_home = tmp_path / "legacy-home"
     _, legacy_cfg = make_steam_cs2(legacy_home, library=tmp_path / "legacy-lib", legacy=True)
     r_leg = subprocess.run([*CLI, "setup", "cs2"], env=_setup_env(legacy_home, port), capture_output=True, text=True)
     assert r_leg.returncode == 0 and r_leg.stdout.strip() == str(legacy_cfg)
 
-    # Missing CS2 folder exits non-zero, names CLIPDESK_CS2, and writes nothing.
     empty_home = tmp_path / "empty-home"
     empty_home.mkdir()
     r_miss = subprocess.run([*CLI, "setup", "cs2"], env=_setup_env(empty_home, port), capture_output=True, text=True)
