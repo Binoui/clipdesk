@@ -69,8 +69,8 @@ variable is passed on to both background services.
 | `CLIPDESK_INBOX` | `~/Videos/clipdesk` | where exported clips go |
 | `CLIPDESK_WOW` | a Steam/Proton prefix path | your WoW install folder, for the combat logs (**set this**) |
 | `CLIPDESK_CAP_GB` | `120` | delete the oldest sessions past this size |
-| `CLIPDESK_PROC` | `Wow.exe` | process name that starts a recording |
-| `CLIPDESK_AUDIO` | `World of Warcraft` | PipeWire application whose sound is recorded |
+| `CLIPDESK_PROC` | `Wow.exe` | WoW process name that starts a recording |
+| `CLIPDESK_AUDIO` | `World of Warcraft` | PipeWire application whose sound is recorded for WoW |
 | `CLIPDESK_PORT` | `8765` | clip desk port |
 | `CLIPDESK_HOST` | (any) | only autostart on the machine with this hostname |
 | `GSR_MONITOR` | DP-3 if present, else the focused one | monitor to record (`hyprctl monitors`) |
@@ -104,9 +104,12 @@ src/clipdesk/
   desk.py           what the page can ask for, as plain data
   server.py         HTTP around desk.py: one line per route
   ffmpeg.py         duration, one frame, a cut
+  games/            the game registry
   games/wow/        WoW's combat log: parse.py reads a file as it grows, timeline.py builds the lanes
   web/              the page: index.html, style.css and one module per part of it (main.js lists them)
 tests/
+
+<sessions folder>/<start time>/game   the recorded game's id
 ```
 
 Rules that keep it small:
@@ -114,7 +117,8 @@ Rules that keep it small:
 - No runtime dependencies and no build step: the server is the standard library, the page is plain modules.
 - The API and the page only speak part seconds. Every conversion goes through `clock.py`.
 - A page module never calls another one to redraw. It changes `state.js` and says what changed.
-- Only `store.py` knows what is on disk, and only `games/` knows about a game's logs. Another game would
-  be another folder there with a `build(t0, dur)` like WoW's, picked in `desk.py`.
+- Only `store.py` knows the session layout, and only `games/` knows about a game's logs. A game registers a
+  timeline builder with `build(t0, dur)`. The session's `game` file selects the builder. Older sessions
+  without that file use WoW.
 
 `web/hls.min.js` is [hls.js](https://github.com/video-dev/hls.js) (Apache-2.0).

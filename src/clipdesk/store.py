@@ -4,6 +4,7 @@
   .live                     the name of the session being recorded, while there is one
   <start time>/             one session, named after the moment the recorder was started
     index.m3u8, init.mp4, seg00000.m4s ...   the recording, in pieces of about 6 s
+    game                    the game id, or absent for older WoW sessions
     splits                  piece numbers at which a new part starts, one per line
     tags                    wall-clock times tagged with the hotkey, one per line
     thumbs/00000.jpg        a thumbnail per piece, made when the page first asks for it
@@ -55,6 +56,7 @@ class Part:
 class Session:
     kind = ""
     live = False
+    game = "wow"
 
     def __init__(self, store: "Store", name: str):
         self.store, self.name, self.path = store, name, store.root / name
@@ -98,6 +100,13 @@ class HlsSession(Session):
     """A folder of pieces and a playlist that grows while the session is recorded."""
 
     kind = "hls"
+
+    @property
+    def game(self) -> str:
+        try:
+            return (self.path / "game").read_text(encoding="utf-8").strip()
+        except FileNotFoundError:
+            return super().game
 
     @property
     def live(self) -> bool:
@@ -307,10 +316,12 @@ class Store:
 
     # ---------- the recorder's side ----------
 
-    def begin(self) -> HlsSession:
+    def begin(self, game: str) -> HlsSession:
         """A new session folder, named after now, and marked as the one being recorded."""
         name = datetime.now().strftime("%Y-%m-%d_%H-%M-%S")
-        (self.root / name).mkdir(parents=True, exist_ok=True)
+        path = self.root / name
+        path.mkdir(parents=True, exist_ok=True)
+        (path / "game").write_text(game + "\n", encoding="utf-8")
         (self.root / ".live").write_text(name + "\n")
         return HlsSession(self, name)
 

@@ -15,7 +15,8 @@ from pathlib import Path
 import pytest
 
 from clipdesk.config import Config
-from clipdesk.recorder import Recorder, command, game_running, monitor
+from clipdesk.games import GAMES, Game
+from clipdesk.recorder import Recorder, game_running, monitor
 from clipdesk.store import Store, room
 from conftest import START, folder_size, make_session, session_name
 
@@ -103,6 +104,41 @@ def test_a_recorder_that_dies_is_started_again(tmp_path, fakes):
     assert store.live_name() == ""
 
 
+def test_recording_writes_the_game_with_wow_overrides(tmp_path, fakes, capsys):
+    fakes("gpu-screen-recorder", FAKE_GSR)
+    root = tmp_path / "sessions"
+    cfg = Config.from_env({"CLIPDESK_DIR": str(root), "GSR_MONITOR": "HDMI-1",
+                           "CLIPDESK_PROC": "Other.exe", "CLIPDESK_AUDIO": "WoW Audio"})
+    rec = Recorder(cfg, Store(root), running=lambda proc: proc == "Other.exe")
+    rec.start()
+    try:
+        rec.tick()
+        name = (root / ".live").read_text().strip()
+        assert (root / name / "game").read_text() == "wow\n"
+        assert f"World of Warcraft running, recording {name}" in capsys.readouterr().out
+        assert wait_for((root / name / "index.m3u8").exists)
+        assert "-a app:WoW Audio " in (fakes.calls / "gsr").read_text()
+    finally:
+        rec.stop()
+
+
+def test_another_games_process_starts_its_own_session(tmp_path, fakes):
+    fakes("gpu-screen-recorder", FAKE_GSR)
+    root = tmp_path / "sessions"
+    other = Game("other", "Other Game", ("Other.exe", "other"), "Other Audio", GAMES["wow"].timeline)
+    rec = Recorder(config(root), Store(root), running=lambda proc: proc == "other",
+                   games=(*GAMES.values(), other))
+    rec.start()
+    try:
+        rec.tick()
+        name = (root / ".live").read_text().strip()
+        assert (root / name / "game").read_text() == "other\n"
+        assert wait_for((root / name / "index.m3u8").exists)
+        assert "-a app:Other Audio " in (fakes.calls / "gsr").read_text()
+    finally:
+        rec.stop()
+
+
 def test_finalize_closes_what_a_crash_left_open(tmp_path):
     store = Store(tmp_path)
     crashed = make_session(tmp_path, start=START, closed=False)
@@ -160,8 +196,6 @@ def test_monitor_choice(tmp_path, fakes):
     assert monitor(cfg) == "DP-3"
     fakes("hyprctl", "#!/bin/sh\nexit 1\n")
     assert monitor(cfg) == "DP-3"
-    session = Store(tmp_path).begin()
-    assert command(replace(cfg, audio="Some Game"), session)[-8:-6] == ["-a", "app:Some Game"]
 
 
 def test_game_running_matches_the_process_name():

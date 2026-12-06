@@ -16,10 +16,10 @@ class Config:
     wow: Path       # CLIPDESK_WOW: the WoW install folder, for its combat logs
     port: int       # CLIPDESK_PORT
     cap: int        # CLIPDESK_CAP_GB, in bytes: the oldest sessions are deleted past this
-    proc: str       # CLIPDESK_PROC: the process whose presence starts a recording
+    proc: str | None  # CLIPDESK_PROC: override the WoW process whose presence starts a recording
     host: str       # CLIPDESK_HOST: autostart only on the machine with this hostname
     monitor: str    # GSR_MONITOR: the monitor to record
-    audio: str      # CLIPDESK_AUDIO: the PipeWire application whose sound is recorded
+    audio: str | None  # CLIPDESK_AUDIO: override the WoW PipeWire application whose sound is recorded
 
     @classmethod
     def from_env(cls, env=os.environ) -> "Config":
@@ -30,8 +30,8 @@ class Config:
             wow=Path(env.get("CLIPDESK_WOW", _AUTHOR_WOW)),
             port=int(env.get("CLIPDESK_PORT", "8765")),
             cap=int(float(env.get("CLIPDESK_CAP_GB", "120")) * 1024 ** 3),
-            proc=env.get("CLIPDESK_PROC", "Wow.exe"),
+            proc=env.get("CLIPDESK_PROC"),
             host=env.get("CLIPDESK_HOST", ""),
             monitor=env.get("GSR_MONITOR", ""),
-            audio=env.get("CLIPDESK_AUDIO", "World of Warcraft"),
+            audio=env.get("CLIPDESK_AUDIO"),
         )

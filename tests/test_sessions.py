@@ -2,7 +2,7 @@
 
 import time
 
-from conftest import SKEW, START, T0, folder_size, make_session, session_name
+from conftest import SKEW, START, T0, CombatLog, foe, folder_size, make_session, session_name
 
 NAME = session_name(START)
 UNEVEN = (6.0, 7.0, 5.0, 6.0, 6.0, 4.0)  # pieces start at 0, 6, 13, 18, 24, 30; 34 s in all
@@ -23,6 +23,33 @@ def test_a_finished_session_is_one_part(desk):
     [p] = s["parts"]
     assert {k: p[k] for k in ("part", "first", "end", "offset", "duration", "live")} == {
         "part": 0, "first": 0, "end": 6, "offset": 0.0, "duration": 34.0, "live": False}
+
+
+def test_state_lists_the_recorded_game(desk):
+    make_session(desk.root, game="wow")
+    [s] = desk.get("/api/state").json()["sessions"]
+    assert s["game"] == {"id": "wow", "title": "World of Warcraft"}
+
+
+def test_a_session_without_a_game_is_wow(desk):
+    make_session(desk.root)
+    CombatLog(desk.logs, T0 - 5).kill(T0 + 2, foe("Foe")).write()
+    [s] = desk.get("/api/state").json()["sessions"]
+    assert s["game"] == {"id": "wow", "title": "World of Warcraft"}
+    assert desk.get(f"/api/timeline?name={NAME}&part=0").json()["moments"] == [
+        {"t": 2.0, "kind": "kill", "who": "Foe"}]
+
+
+def test_an_unknown_game_lists_and_has_an_empty_timeline(desk):
+    make_session(desk.root, game="zzz", tags=(T0 + 3,))
+    CombatLog(desk.logs, T0 - 5).kill(T0 + 2, foe("Foe")).write()
+    [s] = desk.get("/api/state").json()["sessions"]
+    assert s["game"] == {"id": "zzz", "title": "zzz"}
+    assert s["parts"][0]["summary"]["kills"] == 0
+    r = desk.get(f"/api/timeline?name={NAME}&part=0")
+    assert r.status == 200 and r.json() == {
+        "location": [], "loading": [], "fights": [], "group": [], "moments": [], "tags": [3.0],
+        "heat": {"out": [0] * 37, "in": [0] * 37}}
 
 
 def test_newest_session_first_and_other_files_ignored(desk):

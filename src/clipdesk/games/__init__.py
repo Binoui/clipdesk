@@ -1,6 +1,31 @@
-"""What each game adds to the clip desk: its own logs, read into a timeline.
+"""The games clipdesk records and the timelines they provide."""
 
-A game gives one object with `build(t0, dur)`: everything its logs say happened from wall-clock t0 to
-t0 + dur, with times in seconds from t0. The keys are the lanes the page draws: location, loading, fights,
-group, heat and moments.
-"""
+from dataclasses import dataclass
+from typing import TYPE_CHECKING, Callable, Protocol
+
+if TYPE_CHECKING:
+    from ..config import Config
+
+
+class Timeline(Protocol):
+    def build(self, t0: float, dur: float) -> dict:
+        """Return the lanes and moments in seconds from wall-clock t0 through t0 + dur."""
+        ...
+
+
+@dataclass(frozen=True)
+class Game:
+    id: str
+    title: str
+    procs: tuple[str, ...]
+    audio: str
+    timeline: Callable[["Config"], Timeline]
+
+
+from . import wow
+
+GAMES = {wow.GAME.id: wow.GAME}
+
+
+def recording_games(cfg: "Config") -> dict[str, Game]:
+    return GAMES | {wow.GAME.id: wow.for_config(cfg)}
