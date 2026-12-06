@@ -82,8 +82,8 @@ class Recorder:
             log(f"rotate out {name}")
 
     def tick(self) -> None:
-        if self.gsr and self.gsr.poll() is not None:
-            log("recorder exited on its own")
+        if self.game and self.gsr and self.gsr.poll() is not None:
+            log(f"{self.game.title} recorder exited on its own")
             self.stop()
             self.tidy()
         if self.game:

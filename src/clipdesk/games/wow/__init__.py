@@ -1,3 +1,5 @@
+"""World of Warcraft's recording settings and combat log timeline."""
+
 from dataclasses import replace
 from typing import TYPE_CHECKING
 

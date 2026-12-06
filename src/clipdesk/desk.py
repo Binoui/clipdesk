@@ -86,4 +86,4 @@ class Desk:
         return export.export(self.inbox, self._timeline_for(s.game), s, s.part(index), start, end, label, note)
 
     def retag(self) -> None:
-        export.retag(self.inbox, self.store, self._timeline_for)
+        export.retag(self.inbox, self.store, self.timelines.get)

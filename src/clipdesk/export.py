@@ -80,7 +80,7 @@ def export(inbox: Inbox, timelines: Timelines, session: Session, part: Part, sta
     return meta
 
 
-def retag(inbox: Inbox, store: Store, timeline_for: Callable[[str], Timelines]) -> None:
+def retag(inbox: Inbox, store: Store, timeline_for: Callable[[str], Timelines | None]) -> None:
     """Add the game's moments to exported clips that don't have them yet."""
     for j in sorted(inbox.path.glob("*.json")):
         try:
@@ -92,10 +92,14 @@ def retag(inbox: Inbox, store: Store, timeline_for: Callable[[str], Timelines]) 
             continue
         try:
             session = store.get(str(meta.get("session", "")))
+            game_id = session.game
+            timelines = timeline_for(game_id)
+            if timelines is None:
+                raise RuntimeError(f"unknown game {game_id!r}")
             a = meta.get("session_time")
             if a is None:  # the first clips only say which part and where in it
                 a = session.clock(session.part(int(meta.get("part", 0)))).session(meta["start"])
-            meta["events"] = clip_events(timeline_for(session.game), session, a, a + meta["end"] - meta["start"], clip)
+            meta["events"] = clip_events(timelines, session, a, a + meta["end"] - meta["start"], clip)
         except (NotFound, RuntimeError, OSError, KeyError, ValueError) as e:
             print(f"{clip.name}: skipped ({e})")
             continue

@@ -40,6 +40,25 @@ def test_a_session_without_a_game_is_wow(desk):
         {"t": 2.0, "kind": "kill", "who": "Foe"}]
 
 
+def test_sessions_with_invalid_game_files_are_wow(desk):
+    names = []
+    for start, marker in ((START, b""), (START + 3600, b"\xff")):
+        d = make_session(desk.root, start=start)
+        (d / "game").write_bytes(marker)
+        t0 = start + SKEW
+        CombatLog(desk.logs, t0 - 5).kill(t0 + 2, foe("Foe")).write()
+        names.append(d.name)
+
+    state = desk.get("/api/state")
+    assert state.status == 200
+    assert {s["name"]: s["game"] for s in state.json()["sessions"]} == {
+        name: {"id": "wow", "title": "World of Warcraft"} for name in names}
+    for name in names:
+        timeline = desk.get(f"/api/timeline?name={name}&part=0")
+        assert timeline.status == 200
+        assert timeline.json()["moments"] == [{"t": 2.0, "kind": "kill", "who": "Foe"}]
+
+
 def test_an_unknown_game_lists_and_has_an_empty_timeline(desk):
     make_session(desk.root, game="zzz", tags=(T0 + 3,))
     CombatLog(desk.logs, T0 - 5).kill(T0 + 2, foe("Foe")).write()

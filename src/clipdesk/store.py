@@ -104,9 +104,10 @@ class HlsSession(Session):
     @property
     def game(self) -> str:
         try:
-            return (self.path / "game").read_text(encoding="utf-8").strip()
-        except FileNotFoundError:
-            return super().game
+            game_id = (self.path / "game").read_text(encoding="utf-8").strip()
+        except (OSError, ValueError):
+            game_id = ""
+        return game_id or super().game
 
     @property
     def live(self) -> bool:
