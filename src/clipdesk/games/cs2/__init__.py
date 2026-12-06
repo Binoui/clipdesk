@@ -3,8 +3,9 @@
 The collector appends JSON objects to the session's events.jsonl in time order. Every line has
 at (wall-clock seconds at receipt) and kind. The other fields depend on kind:
 
-    map    name: map.name. Write a line for each new match, even on the same map. Omit name
-                 to end the map.
+    map    name: map.name. Write a line whenever the map block appears, including on a
+                 reconnect, and for each new match, even on the same map. Omit name to end
+                 the map.
     round  number: map.round + 1 when the round opens (GSI's map.round counts completed rounds
                    from 0). Keep the same number through over.
            phase: round.phase (freezetime, live, or over). Write over when round.phase enters
@@ -24,8 +25,10 @@ equals provider.steamid. When they differ, write nothing from player and take a 
 when they match again. Remember the local player's team from the last payload in the current
 round where the ids matched, and compare round.win_team with that team on over.
 
-Warmup and match phase. Write round, kill, and death lines only while map.phase is live, and
-take a fresh baseline when map.phase becomes live.
+Warmup and match phase. Write round, kill, death, and bomb lines only when map.phase is live
+or was live before the payload (from the delta's previously, or the last payload). When a
+round moves map.phase to intermission or gameover, write its moments and round over, then the
+map end on gameover. Take a fresh baseline when map.phase becomes live.
 
 Gaps and batches. GSI buffers changes and sends deltas (previously and added) against the last
 HTTP 2XX response, or a full payload with no delta after a timeout. Start a fresh baseline,
@@ -39,7 +42,10 @@ end.
 
 Matches. GSI has no match id. On the same map.name, tell a new match from a reconnect on a
 best-effort basis, for example when map.round drops or map.phase passes through warmup. Write
-a map line with no name when map.phase becomes gameover or the map block disappears.
+a map line with no name when map.phase becomes gameover or the map block disappears. Write a
+map line whenever the map block appears, including on a reconnect. If map.phase is live and a
+round is in progress (freezetime or live) with no opening line since that map line, write its
+opening line.
 
 Valve's Game State Integration reference is available in the Internet Archive.
 https://web.archive.org/web/20261016142919/https://developer.valvesoftware.com/wiki/Counter-Strike:_Global_Offensive_Game_State_Integration
