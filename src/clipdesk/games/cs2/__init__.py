@@ -52,6 +52,7 @@ https://web.archive.org/web/20261016142919/https://developer.valvesoftware.com/w
 """
 
 from .. import TAG, Chip, EventTimeline, Game, Kind, Mark, Multi, Places, SpanKind, Spans
+from .collect import collect
 from .timeline import BOMB_TEXT, build
 
 
@@ -87,5 +88,7 @@ KINDS = (
          overview=True, legend="Bomb event", chip=Chip("Bomb", "bomb event", "bomb events")),
 )
 
-GAME = Game("cs2", "Counter-Strike 2", procs=lambda cfg: ("cs2",), audio=lambda cfg: "Counter-Strike 2",
-            timeline=EventTimeline(build), lanes=LANES, kinds=KINDS)
+GAME = Game("cs2", "Counter-Strike 2",
+            procs=lambda cfg: ("cs2",) if cfg.cs2_proc is None else (cfg.cs2_proc,),
+            audio=lambda cfg: "Counter-Strike 2", timeline=EventTimeline(build),
+            lanes=LANES, kinds=KINDS, collector=collect)

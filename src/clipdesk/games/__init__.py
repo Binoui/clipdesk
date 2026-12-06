@@ -2,11 +2,13 @@
 
 A game is one entry in GAMES, made in its own folder: how to spot it and record its sound, a builder for its
 timeline, and two tables the page draws that timeline from. Game-specific timeline behaviour and presentation
-live in games/. For older sessions, store.py uses wow when the game file is missing. config.py holds WoW's
-environment defaults.
+live in games/. For older sessions, store.py uses wow when the game file is missing. config.py holds the
+game environment defaults.
 
 A game supplies a builder from Config or an EventTimeline whose build function receives the session's
-events. Both build a window from wall-clock t0 to t0 + dur and return times in seconds from t0:
+events. A game whose events come from outside the recording may also supply a collector factory that the
+recorder starts after Store.begin and closes before Store.end. Both timeline builders build a window from
+wall-clock t0 to t0 + dur and return times in seconds from t0:
 
     {"lanes": {lane id: data, ...}, "moments": [moment, ...]}
 
@@ -39,6 +41,15 @@ if TYPE_CHECKING:
 
 SHAPES = ("circle", "diamond", "square", "bar", "tick")  # the marks web/style.css draws
 TAG = "tag"  # where your tags go among a game's kinds; the page draws and words them the same for every game
+
+
+Emit = Callable[[list[dict]], None]
+
+
+class Collector(Protocol):
+    def close(self) -> None:
+        """Stop collecting. Returns once nothing more will be written and any port is free."""
+        ...
 
 
 class Timeline(Protocol):
@@ -139,6 +150,7 @@ class Game:
     timeline: Callable[["Config"], Timeline] | EventTimeline
     lanes: tuple[Spans | Heat, ...] = ()
     kinds: tuple[Kind | str, ...] = ()
+    collector: Callable[["Config", Emit], Collector] | None = None
 
     def __post_init__(self) -> None:
         ids = [k if k == TAG else k.id for k in self.kinds]

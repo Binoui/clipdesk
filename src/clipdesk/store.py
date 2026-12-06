@@ -17,6 +17,7 @@ played and timed as if it were a session of its own.
 """
 
 import json
+import os
 import re
 import shutil
 import threading
@@ -33,6 +34,15 @@ NAME = r"\d{4}-\d\d-\d\d_\d\d-\d\d-\d\d"
 SESSION = re.compile(rf"^{NAME}(\.mp4)?$")
 PIECE = re.compile(r"^(init\.mp4|seg\d+\.m4s)$")
 FILE_STEP = 6.0  # thumbnail spacing for single-file sessions, which have no pieces
+
+
+def _event_line(event: dict) -> bytes:
+    if not isinstance(event, dict) or not isinstance(event.get("kind"), str):
+        raise ValueError(f"not an event: {event!r}")
+    at = event.get("at")
+    if type(at) not in (int, float) or not isfinite(at):
+        raise ValueError(f"event time must be finite: {event!r}")
+    return (json.dumps(event, ensure_ascii=False, separators=(",", ":"), allow_nan=False) + "\n").encode("utf-8")
 
 
 class NotFound(Exception):
@@ -164,15 +174,25 @@ class HlsSession(Session):
                 continue
             try:
                 event = json.loads(line)
-                if isinstance(event, dict) and isinstance(event.get("kind"), str):
-                    at = event.get("at")
-                    if type(at) in (int, float) and isfinite(at):
-                        json.dumps(event, ensure_ascii=False).encode("utf-8")
-                        events.append(event)
+                _event_line(event)
+                events.append(event)
             except (ValueError, OverflowError, RecursionError):
                 continue
         cache[self.name] = key, events
         return events
+
+    def add_events(self, events: list[dict]) -> None:
+        """Append game events to events.jsonl in one write. The recorder's collector is its only writer."""
+        data = b"".join(_event_line(event) for event in events)
+        if not data:
+            return
+        fd = os.open(self.path / "events.jsonl", os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o644)
+        try:
+            view = memoryview(data)
+            while view:
+                view = view[os.write(fd, view):]
+        finally:
+            os.close(fd)
 
     @property
     def start(self) -> float:

@@ -5,7 +5,6 @@ were called.
 """
 
 import os
-import stat
 import subprocess
 import sys
 import time
@@ -30,24 +29,6 @@ printf '#EXTM3U\\n#EXTINF:6.000000,\\nseg00000.m4s\\n' > "$out"
 trap 'echo "#EXT-X-ENDLIST" >> "$out"; exit 0' INT
 while :; do sleep 0.02; done
 """
-
-
-@pytest.fixture
-def fakes(tmp_path, monkeypatch):
-    """A folder at the front of PATH for stand-in programs; each call is written to <calls>/<program>."""
-    bin_dir, calls = tmp_path / "bin", tmp_path / "calls"
-    bin_dir.mkdir()
-    calls.mkdir()
-    monkeypatch.setenv("PATH", f"{bin_dir}:{os.environ['PATH']}")
-    monkeypatch.setenv("CALLS", str(calls))
-
-    def add(name: str, script: str) -> None:
-        f = bin_dir / name
-        f.write_text(script)
-        f.chmod(f.stat().st_mode | stat.S_IEXEC)
-
-    add.calls = calls
-    return add
 
 
 def wait_for(check, seconds=3.0):
@@ -138,6 +119,55 @@ def test_another_games_process_starts_its_own_session(tmp_path, fakes):
         assert "-a app:Other Audio " in (fakes.calls / "gsr").read_text()
     finally:
         rec.stop()
+
+
+def test_collector_starts_after_begin_and_stops_before_end(tmp_path, fakes, capsys):
+    fakes("gpu-screen-recorder", FAKE_GSR)
+    root = tmp_path / "sessions"
+    log_order: list[str] = []
+
+    class FakeCollector:
+        def close(self) -> None:
+            assert (root / ".live").is_file()
+            log_order.append("closed")
+
+    def start_collector(cfg, emit):
+        live = (root / ".live").read_text().strip()
+        assert (root / live / "game").read_text() == "other\n"
+        emit([{"at": 100.0, "kind": "map", "name": "de_mirage"}])
+        log_order.append("started")
+        return FakeCollector()
+
+    other = Game("other", "Other Game", lambda cfg: ("other-proc",), lambda cfg: "Other Audio",
+                 GAMES["wow"].timeline, collector=start_collector)
+    playing = [True]
+    rec = Recorder(config(root), Store(root), running=lambda proc: playing[0] and proc == "other-proc",
+                   games=(other,))
+    rec.start()
+    rec.tick()
+    name = (root / ".live").read_text().strip()
+    assert log_order == ["started"]
+    assert wait_for((root / name / "index.m3u8").exists)
+    assert "de_mirage" in (root / name / "events.jsonl").read_text()
+
+    playing[0] = False
+    rec.tick()
+    assert log_order == ["started", "closed"]
+    assert not (root / ".live").exists()
+
+    def broken_collector(cfg, emit):
+        raise RuntimeError("port taken")
+
+    broken = Game("broken", "Broken Game", lambda cfg: ("broken-proc",), lambda cfg: "Broken Audio",
+                  GAMES["wow"].timeline, collector=broken_collector)
+    rec2 = Recorder(config(root), Store(root), running=lambda proc: proc == "broken-proc", games=(broken,))
+    rec2.start()
+    try:
+        rec2.tick()
+        assert (root / ".live").is_file()
+        assert "Broken Game events off: port taken" in capsys.readouterr().out
+    finally:
+        rec2.stop()
 
 
 def test_finalize_closes_what_a_crash_left_open(tmp_path):
