@@ -23,7 +23,8 @@ Identity. The player block describes whoever the client is watching, which is no
 player while spectating or dead. Derive kills, deaths, and headshots only while player.steamid
 equals provider.steamid. When they differ, write nothing from player and take a fresh baseline
 when they match again. Remember the local player's team from the last payload in the current
-round where the ids matched, and compare round.win_team with that team on over.
+round where the ids matched and map.phase was live. If the round has no remembered team, a
+matching payload can supply it outside live. Compare round.win_team with that team on over.
 
 Warmup and match phase. Write round, kill, death, and bomb lines only when map.phase is live
 or was live before the payload (from the delta's previously, or the last payload). When a

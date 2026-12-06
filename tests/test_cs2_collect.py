@@ -10,6 +10,8 @@ import sys
 import time
 from pathlib import Path
 
+import pytest
+
 from clipdesk.config import Config
 from clipdesk.games import GAMES
 from clipdesk.games.cs2.collect import Listener, setup
@@ -160,6 +162,30 @@ def test_new_recording_uses_bomb_delta_without_reusing_kill_counts(tmp_path):
         {"kind": "round", "number": 1, "phase": "live"},
         {"kind": "bomb", "state": "defused"},
     ]
+
+
+@pytest.mark.parametrize("full", [False, True], ids=["delta", "full"])
+def test_unchanged_bomb_state_does_not_repeat_at_round_open(tmp_path, full):
+    session = Store(tmp_path).begin("cs2")
+    listener = Listener(0, TOKEN, session.add_events)
+    try:
+        client = GsiClient(listener.port, TOKEN)
+        frames = [
+            snapshot(round_phase="live"),
+            snapshot(round_phase="live", bomb="planted"),
+            snapshot(map_round=1, round_phase="over", bomb="defused"),
+            snapshot(map_round=1, round_phase="freezetime", bomb="defused"),
+            snapshot(map_round=1, round_phase="live", bomb="planted"),
+            snapshot(map_round=2, round_phase="over", bomb="exploded"),
+            snapshot(map_round=2, round_phase="freezetime", bomb="exploded"),
+        ]
+        for frame in frames:
+            assert client.send(frame, full=full)[0] == 200
+    finally:
+        listener.close()
+
+    bombs = [event["state"] for event in _read_events(session.path) if event["kind"] == "bomb"]
+    assert bombs == ["planted", "defused", "planted", "exploded"]
 
 
 def test_short_append_leaves_no_events_and_can_retry(tmp_path, monkeypatch):

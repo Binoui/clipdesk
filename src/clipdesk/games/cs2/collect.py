@@ -81,7 +81,7 @@ class Payload:
     round: str | None
     win_team: str | None
     bomb: str | None
-    bomb_changed: bool
+    bomb_changed: bool | None
     me: Me | None
     full: bool
     prev_map_phase: str | None
@@ -181,9 +181,11 @@ def check(body: bytes, token: str) -> Payload:
     prev, added = _obj(doc, "previously"), _obj(doc, "added")
     bomb = _text(r.get("bomb"))
     prev_round = _obj(prev, "round")
-    bomb_changed = (("bomb" in prev_round and prev_round["bomb"] != bomb)
-                    or added.get("round") is True
-                    or _obj(added, "round").get("bomb") is True)
+    bomb_changed = None
+    if isinstance(doc.get("previously"), dict) or isinstance(doc.get("added"), dict):
+        bomb_changed = (("bomb" in prev_round and prev_round["bomb"] != bomb)
+                        or added.get("round") is True
+                        or _obj(added, "round").get("bomb") is True)
 
     return Payload(
         map=map_snap,
@@ -262,7 +264,6 @@ def step(s: State, p: Payload, at: float) -> tuple[State, list[dict]]:
             opens.append(_event(at, "round", number=n, phase=p.round))
             cur = replace(cur, phase=p.round)
 
-    # Keep the remembered team across halftime intermission in case CS2 swaps sides on round over.
     if cur and p.me and p.me.team and (m.phase == "live" or cur.team is None):
         cur = replace(cur, team=p.me.team)
 
@@ -278,7 +279,9 @@ def step(s: State, p: Payload, at: float) -> tuple[State, list[dict]]:
         moments += [_event(at, "kill", weapon=p.me.weapon, headshot=hs) for _ in range(kills)]
         moments += [_event(at, "death") for _ in range(deaths)]
 
-    bomb_changed = p.bomb_changed if old is None else round_opened or p.bomb != old.bomb
+    bomb_changed = p.bomb_changed
+    if bomb_changed is None:
+        bomb_changed = s is not None and p.bomb != s.bomb
     if counting and bomb_changed and p.bomb in BOMB_STATES:
         moments.append(_event(at, "bomb", state=p.bomb))
 
