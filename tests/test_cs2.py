@@ -170,3 +170,64 @@ def test_lone_surrogate_event_is_skipped_and_clip_exports(desk, media):
     sidecar = json.loads((desk.inbox / meta["file"]).with_suffix(".json").read_text(encoding="utf-8"))
     assert sidecar == meta
     assert [e["weapon"] for e in sidecar["events"]] == ["weapon_ak47", "weapon_glock"]
+
+
+def test_kills_after_round_over_keep_streak_until_next_round_or_map(desk):
+    session = make_session(desk.root, game="cs2")
+    events = Events(session).add(T0, "map", name="de_mirage")
+    events.add(T0 + 1, "round", number=1, phase="freezetime")
+    events.add(T0 + 2, "round", number=1, phase="live")
+    for second in (3, 5, 7, 9):
+        events.add(T0 + second, "kill", weapon="weapon_ak47", headshot=False)
+    events.add(T0 + 10, "bomb", state="exploded")
+    events.add(T0 + 10.5, "round", number=1, phase="over", result="won")
+    events.add(T0 + 12, "kill", weapon="weapon_ak47", headshot=True)
+    events.add(T0 + 13, "death")
+    events.add(T0 + 15, "round", number=2, phase="live")
+    events.add(T0 + 17, "kill", weapon="weapon_awp", headshot=False)
+    events.add(T0 + 18, "round", number=2, phase="over", result="lost")
+    events.add(T0 + 19, "kill", weapon="weapon_awp", headshot=False)
+    events.add(T0 + 21, "map")
+    events.add(T0 + 22, "kill", weapon="weapon_deagle", headshot=False).write()
+
+    tl = timeline(desk)
+    rounds = next(lane["spans"] for lane in tl["lanes"] if lane["id"] == "rounds")
+    assert rounds == [
+        {"a": 1.0, "b": 10.5, "kind": "won", "label": "1", "tip": "Round 1 · Won"},
+        {"a": 15.0, "b": 18.0, "kind": "lost", "label": "2", "tip": "Round 2 · Lost"},
+    ]
+    assert tl["moments"] == [
+        {"t": 3.0, "kind": "kill", "text": "Kill · AK47"},
+        {"t": 5.0, "kind": "kill", "text": "2 kills · AK47", "multi": 2},
+        {"t": 7.0, "kind": "kill", "text": "3 kills · AK47", "multi": 3},
+        {"t": 9.0, "kind": "kill", "text": "4 kills · AK47", "multi": 4},
+        {"t": 10.0, "kind": "bomb", "text": "Bomb exploded"},
+        {"t": 12.0, "kind": "kill", "text": "Ace · AK47 · Headshot", "multi": 5},
+        {"t": 13.0, "kind": "death", "text": "You died"},
+        {"t": 17.0, "kind": "kill", "text": "Kill · AWP"},
+        {"t": 19.0, "kind": "kill", "text": "2 kills · AWP", "multi": 2},
+        {"t": 22.0, "kind": "kill", "text": "Kill · DEAGLE"},
+    ]
+
+
+def test_map_end_closes_map_and_open_round_leaving_between_maps_gap(desk):
+    session = make_session(desk.root, game="cs2")
+    events = Events(session).add(T0, "map", name="de_mirage")
+    events.add(T0 + 1, "round", number=1, phase="live")
+    events.add(T0 + 6, "round", number=1, phase="over", result="won")
+    events.add(T0 + 8, "round", number=2, phase="live")
+    events.add(T0 + 12, "map")
+    events.add(T0 + 15, "map", name=None)
+    events.add(T0 + 22, "map", name="de_nuke")
+    events.add(T0 + 24, "round", number=1, phase="live").write()
+
+    tl = timeline(desk)
+    assert tl["lanes"] == [
+        {"id": "map", "spans": [
+            {"a": 0.0, "b": 12.0, "kind": "map", "label": "de_mirage", "tip": "de_mirage"},
+            {"a": 22.0, "b": 36.0, "kind": "map", "label": "de_nuke", "tip": "de_nuke"}]},
+        {"id": "rounds", "spans": [
+            {"a": 1.0, "b": 6.0, "kind": "won", "label": "1", "tip": "Round 1 · Won"},
+            {"a": 8.0, "b": 12.0, "kind": "over", "label": "2", "tip": "Round 2"},
+            {"a": 24.0, "b": 36.0, "kind": "open", "label": "1", "tip": "Round 1 · Open"}]},
+    ]

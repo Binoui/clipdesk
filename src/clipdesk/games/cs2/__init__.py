@@ -3,33 +3,43 @@
 The collector appends JSON objects to the session's events.jsonl in time order. Every line has
 at (wall-clock seconds at receipt) and kind. The other fields depend on kind:
 
-    map    name: map.name. Write a line for each new match, even on the same map.
-    round  number: one-based round number, derived from map.round when the round opens.
-           phase: round.phase (freezetime, live, or over).
-           result: on over, won or lost by comparing the round winner with the player's team.
-                   Omit it if the winner or team is unknown. Keep the same number through over.
-    kill   weapon: the active weapon's GSI name, or null if unknown. This is the weapon at
-                   receipt, which can differ from the weapon that made the kill.
+    map    name: map.name. Write a line for each new match, even on the same map. Omit name
+                 to end the map.
+    round  number: map.round + 1 when the round opens (GSI's map.round counts completed rounds
+                   from 0). Keep the same number through over.
+           phase: round.phase (freezetime, live, or over). Write over when round.phase enters
+                  over, and keep writing moments after it.
+           result: on over, won or lost by comparing round.win_team with the local player's
+                   remembered team for this round. Omit it if either is unknown.
+    kill   weapon: GSI name of the weapon with state active or reloading, or null if unknown.
+                   This is the weapon at receipt, which can differ from the weapon that made
+                   the kill.
            headshot: boolean inferred from the round headshot counter, or null if ambiguous.
     death  No extra fields.
     bomb   state: round.bomb when it changes to planted, defused, or exploded.
 
 Identity. The player block describes whoever the client is watching, which is not the local
-player while spectating or dead in some modes. Derive kills, deaths, headshots, and the round
-result only while player.steamid equals provider.steamid. When they differ, write nothing from
-player and take a fresh baseline when they match again.
+player while spectating or dead. Derive kills, deaths, and headshots only while player.steamid
+equals provider.steamid. When they differ, write nothing from player and take a fresh baseline
+when they match again. Remember the local player's team from the last payload in the current
+round where the ids matched, and compare round.win_team with that team on over.
+
+Warmup and match phase. Write round, kill, and death lines only while map.phase is live, and
+take a fresh baseline when map.phase becomes live.
 
 Gaps and batches. GSI buffers changes and sends deltas (previously and added) against the last
-HTTP 2XX response. After a timeout it sends a full payload with no delta block. Start a fresh
-baseline, writing no kills or deaths, on a full payload without a delta, on a new map line, on
-a match boundary, or when a counter drops. When a player.match_stats counter rises by N in one
-payload, write N kill or death lines at that payload's at, in the round the payload reports.
-Set headshot to null unless exactly one kill was added and the round headshot counter rose by
-one or stayed unchanged. When one payload gives several lines, write map and round openings
-first, then moments, then the round ending.
+HTTP 2XX response, or a full payload with no delta after a timeout. Start a fresh baseline,
+writing no kills or deaths, on a full payload without a delta, when player.match_stats goes
+from absent to present, when map.phase becomes live, on a new map line, on a match boundary,
+or when a counter drops. When a player.match_stats counter rises by N in one payload, write N
+kill or death lines at that payload's at. Set headshot to null unless exactly one kill was
+added and the round headshot counter rose by one or stayed unchanged. When one payload gives
+several lines, write map and round openings first, then moments, then round over, then a map
+end.
 
 Matches. GSI has no match id. On the same map.name, tell a new match from a reconnect on a
-best-effort basis, for example when map.round drops or map.phase passes through warmup.
+best-effort basis, for example when map.round drops or map.phase passes through warmup. Write
+a map line with no name when map.phase becomes gameover or the map block disappears.
 
 Valve's Game State Integration reference is available in the Internet Archive.
 https://web.archive.org/web/20261016142919/https://developer.valvesoftware.com/wiki/Counter-Strike:_Global_Offensive_Game_State_Integration

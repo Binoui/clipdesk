@@ -15,6 +15,14 @@ class Span:
     kind: str
     end: float = inf
 
+    @property
+    def open(self) -> bool:
+        return self.end == inf
+
+    def close(self, at: float) -> None:
+        if self.open:
+            self.end = at
+
     def clip(self, clock: Clock, end: float) -> dict | None:
         a, b = max(self.start, clock.start), min(self.end, end)
         if a < b:
@@ -30,8 +38,9 @@ class Round:
     kills: int = 0
 
     def close(self, at: float, result: object = None) -> None:
-        self.span.end = at
-        self.span.kind = result if result in ("won", "lost") else "over"
+        if self.span.open:
+            self.span.end = at
+            self.span.kind = result if result in ("won", "lost") else "over"
 
 
 def build(events: list[dict], t0: float, dur: float) -> dict:
@@ -43,15 +52,16 @@ def build(events: list[dict], t0: float, dur: float) -> dict:
         at = event["at"]
         moment = None
         match event:
-            case {"kind": "map", "name": str(name)} if name:
+            case {"kind": "map"} if (name := event.get("name")) is None or isinstance(name, str):
                 if maps:
-                    maps[-1].end = at
-                maps.append(Span(at, name, "map"))
+                    maps[-1].close(at)
                 if current:
                     current.close(at)
                     current = None
+                if name:
+                    maps.append(Span(at, name, "map"))
             case {"kind": "round", "number": int(number), "phase": "freezetime" | "live"} if type(number) is int and number > 0:
-                if current and current.number == number:
+                if current and current.number == number and current.span.open:
                     continue
                 if current:
                     current.close(at)
@@ -61,7 +71,6 @@ def build(events: list[dict], t0: float, dur: float) -> dict:
             case {"kind": "round", "number": int(number), "phase": "over"} if type(number) is int:
                 if current and current.number == number:
                     current.close(at, event.get("result"))
-                    current = None
             case {"kind": "kill"}:
                 weapon, headshot = event.get("weapon"), event.get("headshot")
                 moment = {"kind": "kill", "weapon": weapon if isinstance(weapon, str) else None,
