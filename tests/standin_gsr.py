@@ -51,36 +51,31 @@ def main(argv: list[str] | None = None) -> int:
         "-hls_segment_filename", str(out.parent / "seg%05d.m4s"),
         str(out),
     ]
-    proc = subprocess.Popen(cmd, stdin=subprocess.DEVNULL)
     stopping = False
 
     def stop(signum, frame) -> None:
         nonlocal stopping
-        if stopping:
-            return
         stopping = True
-        if proc.poll() is None:
-            proc.send_signal(signal.SIGINT)
 
     signal.signal(signal.SIGINT, stop)
     signal.signal(signal.SIGTERM, stop)
 
-    try:
-        while proc.poll() is None:
-            try:
-                proc.wait(timeout=0.2)
-            except subprocess.TimeoutExpired:
-                if stopping:
-                    try:
-                        proc.wait(timeout=5.0)
-                    except subprocess.TimeoutExpired:
-                        proc.kill()
-                        proc.wait()
-                    break
-    finally:
-        if stopping:
-            _ensure_endlist(out)
-    return 0 if stopping else (proc.returncode or 0)
+    proc = subprocess.Popen(cmd, stdin=subprocess.DEVNULL)
+    while not stopping and proc.poll() is None:
+        try:
+            proc.wait(timeout=0.2)
+        except subprocess.TimeoutExpired:
+            pass
+    if stopping:
+        proc.send_signal(signal.SIGINT)
+        try:
+            proc.wait(timeout=5.0)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            proc.wait()
+        _ensure_endlist(out)
+        return 0
+    return proc.returncode
 
 
 if __name__ == "__main__":

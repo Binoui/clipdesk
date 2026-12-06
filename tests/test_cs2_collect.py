@@ -137,6 +137,31 @@ def test_map_first_seen_at_gameover(tmp_path):
     ]
 
 
+def test_new_recording_uses_bomb_delta_without_reusing_kill_counts(tmp_path):
+    first = Store(tmp_path / "first").begin("cs2")
+    listener = Listener(0, TOKEN, first.add_events)
+    client = GsiClient(listener.port, TOKEN)
+    try:
+        assert client.send(snapshot(round_phase="live", bomb="planted"))[0] == 200
+    finally:
+        listener.close()
+
+    second = Store(tmp_path / "second").begin("cs2")
+    listener = Listener(client.port, TOKEN, second.add_events)
+    try:
+        frame = snapshot(round_phase="live", bomb="defused", kills=2)
+        assert client.send(frame)[0] == 200
+        assert client.send(frame)[0] == 200
+    finally:
+        listener.close()
+
+    assert _strip_at(_read_events(second.path)) == [
+        {"kind": "map", "name": "de_mirage"},
+        {"kind": "round", "number": 1, "phase": "live"},
+        {"kind": "bomb", "state": "defused"},
+    ]
+
+
 def test_short_append_leaves_no_events_and_can_retry(tmp_path, monkeypatch):
     session = Store(tmp_path).begin("cs2")
     listener = Listener(0, TOKEN, session.add_events)
@@ -375,6 +400,12 @@ def test_setup_writes_cfg_into_fake_steam_library_idempotently_and_fails_cleanly
         capture_output=True, text=True,
     )
     assert r_bad.returncode != 0 and "CLIPDESK_CS2" in r_bad.stderr
+
+
+def test_unset_cs2_port_does_not_prevent_serving_existing_sessions(desk, monkeypatch):
+    session = make_session(desk.root)
+    monkeypatch.setenv("CLIPDESK_CS2_PORT", "")
+    assert desk.get(f"/api/timeline?name={session.name}&part=0").status == 200
 
 
 @needs_ffmpeg

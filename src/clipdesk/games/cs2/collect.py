@@ -30,6 +30,7 @@ APP_ID = 730
 COMPONENTS = ("provider", "map", "round", "player_id", "player_state", "player_weapons", "player_match_stats")
 BOMB_STATES = frozenset(BOMB_TEXT)
 MAX_BODY = 1 << 20
+MAX_MOMENTS_PER_POST = 1024
 REQUEST_TIMEOUT = 2.0
 POLL_INTERVAL = 0.05
 
@@ -79,6 +80,7 @@ class Payload:
     round: str | None
     win_team: str | None
     bomb: str | None
+    bomb_changed: bool
     me: Me | None
     full: bool
     prev_map_phase: str | None
@@ -111,7 +113,7 @@ def _obj(d: object, key: str) -> dict:
 
 
 def _text(x: object) -> str | None:
-    if not isinstance(x, str) or not x or not x.isprintable():
+    if not isinstance(x, str) or not 1 <= len(x) <= 256 or not x.isprintable():
         return None
     try:
         x.encode("utf-8")
@@ -175,18 +177,22 @@ def check(body: bytes, token: str) -> Payload:
         team = pl.get("team") if pl.get("team") in ("CT", "T") else None
         me = Me(team, counts, _active_weapon(_obj(pl, "weapons")))
 
-    prev, added = doc.get("previously"), doc.get("added")
-    has_delta = (isinstance(prev, dict) and bool(prev)) or (isinstance(added, dict) and bool(added))
-    prev_map_phase = _text(_obj(_obj(doc, "previously"), "map").get("phase"))
+    prev, added = _obj(doc, "previously"), _obj(doc, "added")
+    bomb = _text(r.get("bomb"))
+    prev_round = _obj(prev, "round")
+    bomb_changed = (("bomb" in prev_round and prev_round["bomb"] != bomb)
+                    or added.get("round") is True
+                    or _obj(added, "round").get("bomb") is True)
 
     return Payload(
         map=map_snap,
         round=r.get("phase") if r.get("phase") in ("freezetime", "live", "over") else None,
         win_team=r.get("win_team") if r.get("win_team") in ("CT", "T") else None,
-        bomb=r.get("bomb") if isinstance(r.get("bomb"), str) else None,
+        bomb=bomb,
+        bomb_changed=bomb_changed,
         me=me,
-        full=not has_delta,
-        prev_map_phase=prev_map_phase,
+        full=not (prev or added),
+        prev_map_phase=_text(_obj(prev, "map").get("phase")),
     )
 
 
@@ -234,7 +240,7 @@ def step(s: State, p: Payload, at: float) -> tuple[State, list[dict]]:
     overs: list[dict] = []
     ends: list[dict] = []
 
-    was_live = old is not None and (old.phase == "live" or p.prev_map_phase == "live")
+    was_live = p.prev_map_phase == "live" or (old is not None and old.phase == "live")
     counting = m.phase == "live" or was_live
     became_live = m.phase == "live" and (
         old is None
@@ -262,14 +268,17 @@ def step(s: State, p: Payload, at: float) -> tuple[State, list[dict]]:
     before = None if fresh else old.counts
     now = p.me.counts if p.me else None
     if counting and before and now and now.kills >= before.kills and now.deaths >= before.deaths:
-        k = now.kills - before.kills
+        kills = now.kills - before.kills
+        deaths = now.deaths - before.deaths
+        if kills + deaths > MAX_MOMENTS_PER_POST:
+            raise Refused(400, "kill and death count jumped too far")
         before_hs = None if round_opened else before.hs
-        hs = _headshot(k, before_hs, now.hs)
-        moments += [_event(at, "kill", weapon=p.me.weapon, headshot=hs) for _ in range(k)]
-        moments += [_event(at, "death") for _ in range(now.deaths - before.deaths)]
+        hs = _headshot(kills, before_hs, now.hs)
+        moments += [_event(at, "kill", weapon=p.me.weapon, headshot=hs) for _ in range(kills)]
+        moments += [_event(at, "death") for _ in range(deaths)]
 
-    prev_bomb = None if (old is None or round_opened) else old.bomb
-    if counting and old is not None and p.bomb != prev_bomb and p.bomb in BOMB_STATES:
+    bomb_changed = p.bomb_changed if old is None else round_opened or p.bomb != old.bomb
+    if counting and bomb_changed and p.bomb in BOMB_STATES:
         moments.append(_event(at, "bomb", state=p.bomb))
 
     if counting and p.round == "over" and cur and cur.phase != "over" and (m.round is None or m.round <= cur.number):
@@ -364,6 +373,9 @@ class _Handler(BaseHTTPRequestHandler):
 
         try:
             self.server.take(payload, at)
+        except Refused as e:
+            self._reply(e.status, str(e))
+            return
         except (OSError, ValueError) as e:
             self._reply(500, f"could not write events: {e}")
             return
@@ -444,14 +456,19 @@ def read_token(cfg: Config) -> str | None:
     return token if _TOKEN_RE.fullmatch(token) else None
 
 
+def _port(cfg: Config) -> int:
+    port = cfg.cs2_port
+    if port is None or not 1 <= port <= 65535:
+        raise ValueError("CLIPDESK_CS2_PORT must be a port number from 1 to 65535")
+    return port
+
+
 def collect(cfg: Config, emit: Emit) -> Listener:
     """Start the CS2 GSI collector for one recording session."""
     token = read_token(cfg)
     if not token:
         raise FileNotFoundError(f"no CS2 auth token at {_token_path(cfg)}; run 'clipdesk setup cs2'")
-    if not 0 <= cfg.cs2_port <= 65535:
-        raise ValueError(f"invalid CLIPDESK_CS2_PORT: {cfg.cs2_port}")
-    return Listener(cfg.cs2_port, token, emit)
+    return Listener(_port(cfg), token, emit)
 
 
 def _unescape(text: str) -> str:
@@ -590,8 +607,7 @@ def _write_private(path: Path, data: bytes) -> None:
 
 def setup(cfg: Config) -> Path:
     """Write CS2's GSI config file and persist its auth token. Idempotent on re-run."""
-    if not 1 <= cfg.cs2_port <= 65535:
-        raise ValueError(f"invalid CLIPDESK_CS2_PORT: {cfg.cs2_port}")
+    port = _port(cfg)
     cfg_path = _cfg_path(cfg)
     token_path = _token_path(cfg)
     token_path.parent.mkdir(parents=True, exist_ok=True)
@@ -600,7 +616,7 @@ def setup(cfg: Config) -> Path:
         fcntl.flock(lock, fcntl.LOCK_EX)
         token = read_token(cfg) or _cfg_token(cfg_path) or secrets.token_hex(16)
         _write_private(token_path, (token + "\n").encode("utf-8"))
-        _write_private(cfg_path, _render_cfg(cfg.cs2_port, token))
+        _write_private(cfg_path, _render_cfg(port, token))
     finally:
         os.close(lock)
     return cfg_path
