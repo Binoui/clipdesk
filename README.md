@@ -104,8 +104,9 @@ src/clipdesk/
   desk.py           what the page can ask for, as plain data
   server.py         HTTP around desk.py: one line per route
   ffmpeg.py         duration, one frame, a cut
-  games/            the game registry
-  games/wow/        WoW's combat log: parse.py reads a file as it grows, timeline.py builds the lanes
+  games/            the game registry, and what a game declares (its docstring is the contract)
+  games/wow/        WoW's tables in __init__.py; its combat log: parse.py reads a file as it grows,
+                    timeline.py builds the lanes
   web/              the page: index.html, style.css and one module per part of it (main.js lists them)
 tests/
 
@@ -117,8 +118,26 @@ Rules that keep it small:
 - No runtime dependencies and no build step: the server is the standard library, the page is plain modules.
 - The API and the page only speak part seconds. Every conversion goes through `clock.py`.
 - A page module never calls another one to redraw. It changes `state.js` and says what changed.
-- Only `store.py` knows the session layout, and only `games/` knows about a game's logs. A game registers a
-  timeline builder with `build(t0, dur)`. The session's `game` file selects the builder. Older sessions
-  without that file use WoW.
+- Only `store.py` knows the session layout, and only `games/` knows a game. The page draws what a game
+  declares and holds no game's names, labels or colours. The session's `game` file selects the game. Older
+  sessions without that file use WoW.
 
 `web/hls.min.js` is [hls.js](https://github.com/video-dev/hls.js) (Apache-2.0).
+
+### Adding a game
+
+A game is a folder under `src/clipdesk/games/` and one entry in `GAMES`. The entry holds the process names
+and sound to record, a timeline builder, and two tables: the lanes, in draw order, and the kinds of spans and
+moments, with the words, colours and mark shapes the page draws. `games/wow/__init__.py` is the example and
+the docstring of `games/__init__.py` is the contract. The builder's `build(t0, dur)` returns everything
+between wall-clock `t0` and `t0 + dur`, in seconds from `t0`:
+
+```
+{"lanes": {"where": [{"a": 10.0, "b": 100.0, "kind": "bg", "label": "Alterac Valley"}, ...],
+           "action": {"up": [n, ...], "down": [n, ...]}},
+ "moments": [{"t": 36.0, "kind": "kill", "who": "Bar", "multi": 2}, ...]}
+```
+
+Every kind the builder emits has to be in the game's tables. The server words each span and moment with its
+kind's sentence, and `/api/timeline` fails on a kind the tables don't have. `GET /api/games` gives the page the
+tables, and `GET /api/timeline` gives it every declared lane, in order, already worded.

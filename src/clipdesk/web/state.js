@@ -21,15 +21,17 @@ import { fmtShort, pad } from './format.js';
 
 export const s = {
   list: { sessions: [], clips: [], live: '' },  // /api/state
+  games: null,                 // /api/games, once: every game's title and tables, by id
+  game: null,                  // the open part's game, as events.js tablesOf makes it ready to draw from
   cur: null,                   // the open part: { name, part }
   info: null,                  // /api/part for it: url, first, starts[], duration, live, offset, t0
   dur: 0,                      // its known length (grows while it records)
   view: { a: 0, b: 0 },        // the window of the strip
   sel: { a: null, b: null },   // the clip being cut
   selUndo: [], selRedo: [],
-  tl: null,                    // /api/timeline for it, plus norm: the scale of the action lane
-  events: [],                  // tl.moments and your tags, by time: { t, kind, who?, multi?, spell?, amount? }
-  kinds: ['kill', 'tag', 'boss'],  // the kinds of moments the sidebar lists
+  tl: null,                    // /api/timeline for it: the game's lanes in order (a heat lane also gets busy and norm)
+  events: [],                  // its moments and your tags, by time: { t, kind, text?, multi? }
+  kinds: null,                 // the kinds of moments the sidebar lists, once you pick; until then the game's picked chips
   shown: [],                   // the events it lists; N walks these
   side: 'sessions',            // what the sidebar shows: 'sessions' or 'moments'
   exporting: '',               // what the export is doing, while there is one

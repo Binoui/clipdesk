@@ -3,27 +3,29 @@
 
 import { gotoMoment, zoomToSpan } from './actions.js';
 import { $ } from './dom.js';
-import { KINDS, evText, leadOf } from './events.js';
+import { dot, evText, leadOf } from './events.js';
 import { esc, fmtLen, plural } from './format.js';
 import { v } from './player.js';
 import { s, clockAt, emit, on, pieceAt, savedClips, thumbUrl } from './state.js';
 
 const BLANK = 'data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==';
-const NAMES = { kill: ['kill', 'kills'], tag: ['tag', 'tags'], boss: ['boss', 'bosses'], death: ['death', 'deaths'],
-  big: ['big hit', 'big hits'], interrupt: ['interrupt', 'interrupts'] };
 
 try { const k = JSON.parse(localStorage.getItem('clipdesk.kinds')); if (Array.isArray(k)) s.kinds = k; } catch (e) {}
+
+// the kinds the list shows: yours once you have picked, else the game's picked chips
+const picks = () => s.kinds || s.game.picked;
 
 function chips() {
   const box = $('chips');
   box.innerHTML = '';
-  for (const [k, label] of KINDS) {
-    const n = s.events.filter(e => e.kind === k).length, b = document.createElement('button');
-    b.className = 'chip'; b.type = 'button'; b.dataset.key = 'chip:' + k; b.disabled = !n;
-    b.setAttribute('aria-pressed', s.kinds.includes(k));
-    b.innerHTML = `<i class="dot ${k}"></i>${label}<span class="n">${n}</span>`;
+  for (const k of s.game.chips) {
+    const n = s.events.filter(e => e.kind === k.id).length, b = document.createElement('button');
+    b.className = 'chip'; b.type = 'button'; b.dataset.key = 'chip:' + k.id; b.disabled = !n;
+    b.setAttribute('aria-pressed', picks().includes(k.id));
+    b.innerHTML = `${dot(k)}${esc(k.chip.label)}<span class="n">${n}</span>`;
     b.onclick = () => {
-      s.kinds = s.kinds.includes(k) ? s.kinds.filter(x => x !== k) : [...s.kinds, k];
+      const p = picks();
+      s.kinds = p.includes(k.id) ? p.filter(x => x !== k.id) : [...p, k.id];
       try { localStorage.setItem('clipdesk.kinds', JSON.stringify(s.kinds)); } catch (e) {}
       emit('kinds');
     };
@@ -37,10 +39,11 @@ const thumbs = new IntersectionObserver(es => {
 }, { root: $('moments'), rootMargin: '300px' });
 
 function nothingListed() {
-  const other = KINDS.filter(([k]) => !s.kinds.includes(k)).map(([k]) => [k, s.events.filter(e => e.kind === k).length]).filter(x => x[1]);
-  const picked = KINDS.filter(([k]) => s.kinds.includes(k)).map(([k]) => NAMES[k][1]);
+  const p = picks(), count = k => s.events.filter(e => e.kind === k.id).length;
+  const other = s.game.chips.filter(k => !p.includes(k.id)).map(k => [k, count(k)]).filter(x => x[1]);
+  const picked = s.game.chips.filter(k => p.includes(k.id)).map(k => k.chip.many);
   return `<div class="empty">${picked.length ? `No ${esc(picked.join(', ').replace(/, ([^,]*)$/, ' or $1'))} in this recording.` : 'No kind is picked.'} ` +
-    (other.length ? `It has ${other.map(([k, n]) => plural(n, ...NAMES[k])).join(', ')}: turn them on above.`
+    (other.length ? `It has ${esc(other.map(([k, n]) => plural(n, k.chip.one, k.chip.many)).join(', '))}: turn them on above.`
       : 'Scrub the strip to look around, and tag plays in game with Alt+F12 next time.') + '</div>';
 }
 
@@ -48,31 +51,33 @@ let drawn = '', current = -2;
 function list() {
   const box = $('moments'), saved = savedClips();
   const isSaved = e => saved.some(b => b.a - 1 <= e.t && e.t <= b.b + 1);
-  s.shown = s.events.filter(e => s.kinds.includes(e.kind) && e.t <= s.dur + 1);
+  s.shown = s.events.filter(e => picks().includes(e.kind) && e.t <= s.dur + 1);
   const sig = JSON.stringify([s.cur, !!s.tl, s.shown.map(e => [e.t, e.kind, isSaved(e)])]);
   if (sig === drawn) return;
   drawn = sig;
   thumbs.disconnect();
   box.innerHTML = '';
   current = -2;
-  if (!s.tl) { box.innerHTML = '<div class="empty">Reading the combat log…</div>'; return; }
+  if (!s.tl) { box.innerHTML = `<div class="empty">Reading the ${esc(s.game.title)} log…</div>`; return; }
   if (!s.shown.length) { box.innerHTML = nothingListed(); return; }
+  // the places lane's spans head the list, never one drawn over them; a game without one has no headings
+  const places = s.game.places, spans = places && s.tl.lanes.find(l => l.id === places.id).spans;
   let last;
   s.shown.forEach((e, i) => {
-    const zone = s.tl.location.find(z => z.a <= e.t && e.t <= z.b) || null;
-    if (zone !== last) {  // a heading for each stretch in one zone
-      last = zone;
+    const place = spans && (spans.find(x => !places.kinds[x.kind].over && x.a <= e.t && e.t <= x.b) || null);
+    if (spans && place !== last) {  // a heading for each stretch in one place
+      last = place;
       const g = document.createElement('button');
-      g.className = 'mgroup'; g.type = 'button'; g.dataset.key = 'g:' + (zone ? zone.a : 'none') + ':' + i;
-      g.innerHTML = zone ? `<span class="t">${esc(zone.name)}</span><span class="m">${clockAt(zone.a, false)} · ${fmtLen(zone.b - zone.a)}</span>`
-        : '<span class="t">Between zones</span>';
-      if (zone) { g.title = 'Zoom the strip to this stretch'; g.onclick = () => zoomToSpan(zone); } else g.disabled = true;
+      g.className = 'mgroup'; g.type = 'button'; g.dataset.key = 'g:' + (place ? place.a : 'none') + ':' + i;
+      g.innerHTML = place ? `<span class="t">${esc(place.label)}</span><span class="m">${clockAt(place.a, false)} · ${fmtLen(place.b - place.a)}</span>`
+        : `<span class="t">${esc(places.between)}</span>`;
+      if (place) { g.title = 'Zoom the strip to this stretch'; g.onclick = () => zoomToSpan(place); } else g.disabled = true;
       box.appendChild(g);
     }
     const r = document.createElement('button'), k = pieceAt(e.t);
     r.className = 'mrow'; r.type = 'button'; r.dataset.i = i; r.dataset.key = `m:${e.kind}:${e.t}`;
     r.innerHTML = `<img alt="" src="${BLANK}"><span>` +
-      `<span class="mt">${clockAt(e.t)}</span><span class="mx"><i class="dot ${e.kind}${e.multi ? ' multi' : ''}"></i>${esc(evText(e, true))}</span>` +
+      `<span class="mt">${clockAt(e.t)}</span><span class="mx">${dot(s.game.kinds.get(e.kind), e.multi)}${esc(evText(e, true))}</span>` +
       (isSaved(e) ? '<span class="ms">Already a clip</span>' : '') + '</span>';
     r.onclick = () => gotoMoment(e);
     if (k >= 0) { const im = r.firstChild; im.dataset.src = thumbUrl(k); thumbs.observe(im); }

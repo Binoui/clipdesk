@@ -9,7 +9,8 @@
 //   overview.js  the whole part at a glance
 //   controls.js  buttons, shortcuts, help
 //   hash.js      the address remembers where you were
-//   api.js, dom.js, format.js, events.js   small shared pieces
+//   events.js    the open game's tables, and its moments' words and marks
+//   api.js, dom.js, format.js   small shared pieces
 
 import './sidebar.js';
 import './moments.js';

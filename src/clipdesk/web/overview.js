@@ -12,9 +12,10 @@ function marks() {
   box.innerHTML = '';
   if (!dur) return;
   for (const e of s.events) {
-    if (!['tag', 'kill', 'death', 'boss', 'zone'].includes(e.kind) || e.t > dur) continue;
+    const k = s.game.kinds.get(e.kind);
+    if (!k.overview || e.t > dur) continue;
     const m = document.createElement('div');
-    m.className = 'ovm ' + e.kind; m.style.left = e.t / dur * 100 + '%';
+    m.className = 'ovm'; m.dataset.kind = e.kind; m.style.cssText = `--c:${k.color};left:${e.t / dur * 100}%`;
     box.appendChild(m);
   }
   for (const c of savedClips()) {

@@ -21,7 +21,7 @@ class Desk:
         self.cfg = cfg
         self.store = store.Store(cfg.sessions)
         self.inbox = export.Inbox(cfg.inbox)
-        self.timelines = {game_id: Timelines(game.timeline(cfg)) for game_id, game in GAMES.items()}
+        self.timelines = {game_id: Timelines(game, cfg) for game_id, game in GAMES.items()}
         self.empty_timeline = Timelines()
 
     def _timeline_for(self, game_id: str) -> Timelines:
@@ -51,8 +51,19 @@ class Desk:
         # bytes per hour of play, from the sessions long enough to tell
         long = [s for s in sessions if s["duration"] > 600]
         rate = sum(s["size"] for s in long) / sum(s["duration"] for s in long) * 3600 if long else None
-        return {"sessions": sessions, "clips": self.inbox.clips(), "inbox": str(self.inbox.path), "live": live,
+        return {"sessions": sessions, "clips": [self._clip(c) for c in self.inbox.clips()],
+                "inbox": str(self.inbox.path), "live": live,
                 "disk": {"used": sum(sizes.values()), "cap": self.cfg.cap, "rate": rate}}
+
+    def _clip(self, meta: dict) -> dict:
+        """A clip's .json and what it holds, in its game's words. A clip that names no game was cut before games
+        were recorded, from a session of the store's default game."""
+        counts = self._timeline_for(meta.get("game", Session.game)).headline(meta.get("events") or [])
+        return {**meta, "summary": {"places": [], "counts": counts}}
+
+    def games(self) -> dict:
+        """Every registered game's title and the tables the page draws its timeline from, by id."""
+        return {game_id: game.tables() for game_id, game in GAMES.items()}
 
     def part(self, name: str, index: int) -> dict:
         """What the player needs for one part: where to load it from, where its thumbnails sit, where the

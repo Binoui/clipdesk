@@ -31,6 +31,10 @@ def state(h, q):
     h.send_json(h.desk.state())
 
 
+def games(h, q):
+    h.send_json(h.desk.games())
+
+
 def part(h, q):
     h.send_json(h.desk.part(q.get("name", ""), int(q.get("part", 0))))
 
@@ -80,6 +84,7 @@ ROUTES = [(method, re.compile(f"^{pattern}$"), handler) for method, pattern, han
     ("GET", r"/", page),
     ("GET", r"/([\w.-]+\.(?:js|css))", asset),
     ("GET", r"/api/state", state),
+    ("GET", r"/api/games", games),
     ("GET", r"/api/part", part),
     ("GET", r"/api/timeline", timeline),
     ("GET", rf"/s/({NAME}\.mp4)", session_file),

@@ -99,7 +99,7 @@
       <dl>
         <dt><kbd>N</kbd></dt><dd>next moment of the kinds picked in the list (<kbd>Shift</kbd>: previous)</dd>
         <dt>Click</dt><dd>a row in the list or a mark in the moments lane: jump there and play</dd>
-        <dt>Click</dt><dd>a zone, boss or group span: zoom to it</dd>
+        <dt>Click</dt><dd>a span in a lane: zoom to it</dd>
       </dl>
       <h3>Play</h3>
       <dl>
@@ -107,7 +107,7 @@
         <dt><kbd>←</kbd> <kbd>→</kbd></dt><dd>1 s</dd>
         <dt><kbd>J</kbd> <kbd>L</kbd></dt><dd>10 s (<kbd>Shift</kbd>: 1 min)</dd>
         <dt><kbd>,</kbd> <kbd>;</kbd></dt><dd>one frame back, one frame on (<kbd>.</kbd> also steps on)</dd>
-        <dt><kbd>R</kbd></dt><dd>jump to now, while WoW is recording</dd>
+        <dt><kbd>R</kbd></dt><dd id="nowHelp">jump to now, while a game is recording</dd>
       </dl>
       <h3>Zoom</h3>
       <dl>
@@ -136,19 +136,7 @@
     </div>
   </div>
   <h3>Marks</h3>
-  <div class="legend">
-    <span><i class="dot kill"></i>Kill</span>
-    <span><i class="dot kill multi"></i>Double kill or more</span>
-    <span><i class="dot death"></i>You died</span>
-    <span><i class="dot big"></i>Big hit</span>
-    <span><i class="dot interrupt"></i>Interrupt</span>
-    <span><i class="dot tag"></i>Your tag</span>
-    <span><i class="dot hk"></i>Honor kill nearby</span>
-    <span><i class="dot mob"></i>Mob kill</span>
-    <span><i class="dot out"></i>Action: your damage and healing</span>
-    <span><i class="dot in"></i>Action: damage you take</span>
-    <span><i class="dot saved"></i>Already exported as a clip</span>
-  </div>
+  <div class="legend" id="legend"></div>
   <p class="foot">Clips are saved to <span id="inbox"></span></p>
 </div>
 <div class="toast" id="toast" role="status" aria-live="polite"></div>

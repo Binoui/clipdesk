@@ -37,7 +37,7 @@ def test_a_session_without_a_game_is_wow(desk):
     [s] = desk.get("/api/state").json()["sessions"]
     assert s["game"] == {"id": "wow", "title": "World of Warcraft"}
     assert desk.get(f"/api/timeline?name={NAME}&part=0").json()["moments"] == [
-        {"t": 2.0, "kind": "kill", "who": "Foe"}]
+        {"t": 2.0, "kind": "kill", "text": "Killed Foe"}]
 
 
 def test_sessions_with_invalid_game_files_are_wow(desk):
@@ -56,7 +56,7 @@ def test_sessions_with_invalid_game_files_are_wow(desk):
     for name in names:
         timeline = desk.get(f"/api/timeline?name={name}&part=0")
         assert timeline.status == 200
-        assert timeline.json()["moments"] == [{"t": 2.0, "kind": "kill", "who": "Foe"}]
+        assert timeline.json()["moments"] == [{"t": 2.0, "kind": "kill", "text": "Killed Foe"}]
 
 
 def test_an_unknown_game_lists_and_has_an_empty_timeline(desk):
@@ -64,11 +64,23 @@ def test_an_unknown_game_lists_and_has_an_empty_timeline(desk):
     CombatLog(desk.logs, T0 - 5).kill(T0 + 2, foe("Foe")).write()
     [s] = desk.get("/api/state").json()["sessions"]
     assert s["game"] == {"id": "zzz", "title": "zzz"}
-    assert s["parts"][0]["summary"]["kills"] == 0
+    assert s["parts"][0]["summary"] == {"places": [], "counts": []}
     r = desk.get(f"/api/timeline?name={NAME}&part=0")
-    assert r.status == 200 and r.json() == {
-        "location": [], "loading": [], "fights": [], "group": [], "moments": [], "tags": [3.0],
-        "heat": {"out": [0] * 37, "in": [0] * 37}}
+    assert r.status == 200 and r.json() == {"game": "zzz", "lanes": [], "moments": [], "tags": [3.0]}
+
+
+def test_games_lists_each_game_and_its_tables(desk):
+    r = desk.get("/api/games")
+    assert r.status == 200 and list(r.json()) == ["wow"]
+    wow = r.json()["wow"]
+    assert wow["title"] == "World of Warcraft"
+    assert [(lane["id"], lane["label"], lane["type"]) for lane in wow["lanes"]] == [
+        ("where", "Where", "spans"), ("bosses", "Bosses", "spans"), ("group", "Group", "spans"),
+        ("action", "Action", "heat")]
+    assert [k["id"] for k in wow["kinds"]] == [
+        "kill", "death", "big", "interrupt", "tag", "hk", "mob", "boss", "zone"]
+    assert [k["chip"]["label"] for k in wow["kinds"] if k.get("chip")] == [
+        "Kills", "Deaths", "Big hits", "Interrupts", "Bosses"]
 
 
 def test_newest_session_first_and_other_files_ignored(desk):

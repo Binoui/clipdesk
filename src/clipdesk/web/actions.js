@@ -98,14 +98,14 @@ export function gotoMoment(e) {
   emit('goto');
 }
 export function jumpMoment(dir) {
-  if (!s.shown.length) return toast(s.events.length ? 'No moment of the kinds picked in the list. Turn on more kinds there.' : 'The combat log has nothing for this recording.');
+  if (!s.shown.length) return toast(s.events.length ? 'No moment of the kinds picked in the list. Turn on more kinds there.' : `${s.game.title} logged nothing for this recording.`);
   const now = v.currentTime;
   const e = dir > 0 ? s.shown.find(e => e.t - leadOf(e) > now + 0.5) : [...s.shown].reverse().find(e => e.t - leadOf(e) < now - 0.5);
   if (!e) return toast(dir > 0 ? 'No more moments after this point.' : 'No moments before this point.');
   gotoMoment(e);
 }
 
-// ---------- while WoW records ----------
+// ---------- while a game records ----------
 export async function tagNow() {
   try { const r = await api.tagNow(); toast(`Tagged (${r.count} this session)`); refreshList(); }
   catch (e) { toast(e.message, true); }

@@ -1,21 +1,18 @@
 // The sidebar's first view: sessions and their parts, exported clips, disk room, and the live bar.
 
 import { $ } from './dom.js';
+import { titles } from './events.js';
 import { clock, day, esc, fmtClip, fmtLen, plural, startDate } from './format.js';
 import { openPart } from './load.js';
 import { s, emit, isCur, on } from './state.js';
 
 const LIVE = '<span class="badge live">LIVE</span>';
-const SHORT = { 'Alterac Valley': 'AV', 'Warsong Gulch': 'WSG', 'Arathi Basin': 'AB', 'Eye of the Storm': 'EotS' };
 
-// "AV ×4 · WSG · 27 kills · 2 multi-kills"
+// "AV ×4 · WSG · 27 kills · 2 multi-kills": a part's or a clip's places and counts, in its game's words
 function summaryText(x) {
   if (!x || !x.places) return '';
-  const bits = x.places.map(p => esc(SHORT[p.name] || p.name) + (p.n > 1 ? ` ×${p.n}` : ''));
-  if (x.kills) bits.push(plural(x.kills, 'kill'));
-  if (x.multi) bits.push(plural(x.multi, 'multi-kill'));
-  if (x.bosses) bits.push(plural(x.bosses, 'boss', 'bosses'));
-  return bits.join(' · ');
+  return [...x.places.map(p => esc(p.name) + (p.n > 1 ? ` ×${p.n}` : '')),
+    ...x.counts.map(c => esc(plural(c.n, c.one, c.many)))].join(' · ');
 }
 function metaLine(len, clips, tags) {
   return [fmtLen(len), clips ? plural(clips, 'clip') : '', tags ? `<span class="tags">${plural(tags, 'tag')}</span>` : '']
@@ -39,7 +36,7 @@ function item(cls, key, html, onclick) {
 function sessions() {
   const box = $('sessions');
   const clipsOf = (name, part) => s.list.clips.filter(c => c.session === name && (part == null || (c.part || 0) === part)).length;
-  box.innerHTML = s.list.sessions.length ? '' : '<div class="empty">Nothing yet. Sessions appear here as soon as WoW starts.</div>';
+  box.innerHTML = s.list.sessions.length ? '' : `<div class="empty">Nothing yet. Sessions appear here as soon as ${esc(titles())} starts.</div>`;
   for (const x of s.list.sessions) {
     const at0 = startDate(x.name), title = `${day(at0)} · ${clock(at0)}`;
     if (x.parts.length <= 1) {
@@ -71,8 +68,8 @@ function clips() {
   for (const x of s.list.clips.slice(0, 30)) {
     const a = document.createElement('a');
     a.className = 'item clip'; a.href = '/clip/' + encodeURIComponent(x.file); a.target = '_blank'; a.dataset.key = 'c:' + x.file;
-    const kills = (x.events || []).filter(e => e.kind === 'kill').length;
-    a.innerHTML = `<div class="t"></div><div class="m">${fmtClip(x.end - x.start)} long${kills ? ` · ${plural(kills, 'kill')}` : ''}</div>` + (x.note ? '<div class="n"></div>' : '');
+    const sum = summaryText(x.summary);
+    a.innerHTML = `<div class="t"></div><div class="m">${fmtClip(x.end - x.start)} long${sum ? ` · ${sum}` : ''}</div>` + (x.note ? '<div class="n"></div>' : '');
     a.querySelector('.t').textContent = x.file;
     if (x.note) a.querySelector('.n').textContent = x.note;
     box.appendChild(a);

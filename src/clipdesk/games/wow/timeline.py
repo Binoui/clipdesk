@@ -1,9 +1,9 @@
-"""WoW's combat logs as the timeline the page draws.
+"""WoW's combat logs as the timeline the page draws, in the lanes and kinds games/wow/__init__.py declares.
 
-Lanes: where you are (zone spans; battleground, arena or instance), loading screens (Client.log, latest
-launch only), boss pulls, group (party names or raid size, from the unit flags on every line), action (your
-damage and healing out, damage taken in, per second) and moments (killing blows, deaths, honor kills,
-interrupts, big crits, mob kills, battleground and dungeon entries, boss kills).
+Lanes: where (zone spans: world, bg, arena or instance; loading screens from Client.log, latest launch only,
+drawn over them), bosses (pulls: killed, wipe or pulled), group (party names or raid size, from the unit flags
+on every line), action (your damage and healing up, damage taken down, per second). Moments: killing blows,
+deaths, honor kills, interrupts, big crits, mob kills, battleground and dungeon entries, boss kills.
 """
 
 import re
@@ -20,6 +20,7 @@ MULTI_GAP = 10.0   # killing blows this close together make a double, triple...
 BIG_SHARE = 0.03   # big hits: your top 3% crits in the window...
 BIG_GAP = 20.0     # ...at most one per 20 s
 GROUP_STEP = 60.0  # the group lane is worked out in steps this long
+PULL = {True: "killed", False: "wipe", None: "pulled"}
 
 
 @dataclass(frozen=True)
@@ -55,7 +56,7 @@ def _location(logs: list[Log], w: Window) -> list[dict]:
     out = []
     for a, b, name, inst in spans:
         if (c := w.clip(a, b)) and c[1] - c[0] >= 3:  # shorter ones are hops through a loading screen
-            out.append({"a": c[0], "b": c[1], "name": name, "kind": kind_of(inst, name)})
+            out.append({"a": c[0], "b": c[1], "kind": kind_of(inst, name), "label": name})
     return out
 
 
@@ -64,7 +65,7 @@ def _fights(logs: list[Log], w: Window) -> list[dict]:
     for lg in logs:
         for a, b, boss, ok, _ in lg.fights:
             if c := w.clip(a, b if b is not None else lg.last_at):
-                out.append({"a": c[0], "b": c[1], "name": boss, "ok": ok})
+                out.append({"a": c[0], "b": c[1], "kind": PULL[ok], "label": boss})
     return sorted(out, key=lambda x: x["a"])
 
 
@@ -89,9 +90,9 @@ def _group(logs: list[Log], w: Window) -> list[dict]:
             party = sorted(n for n, kind in here if kind == "party") if raid > 5 else names
             out.append({"a": w.rel(a), "b": w.rel(b), "party": party, "raid": raid})
         prev = key
-    for g in out:
-        g["label"] = f"Raid · up to {g['raid']} players" if g["raid"] > 5 else "Party: " + ", ".join(g["party"])
-    return out
+    return [{"a": g["a"], "b": g["b"], "kind": "raid" if g["raid"] > 5 else "party",
+             "label": f"Raid · up to {g['raid']} players" if g["raid"] > 5 else "Party: " + ", ".join(g["party"])}
+            for g in out]
 
 
 def _heat(logs: list[Log], w: Window) -> dict:
@@ -104,7 +105,7 @@ def _heat(logs: list[Log], w: Window) -> dict:
                 i = int(sec - w.t0)
                 if 0 <= i < n:
                     dst[i] += amount
-    return {"out": out, "in": taken}
+    return {"up": out, "down": taken}
 
 
 def _moments(logs: list[Log], w: Window, location: list[dict], fights: list[dict]) -> list[dict]:
@@ -126,8 +127,9 @@ def _moments(logs: list[Log], w: Window, location: list[dict], fights: list[dict
             if all(abs(at - b[0]) > BIG_GAP for b in big):
                 big.append((at, amount, spell))
         out += [{"t": w.rel(at), "kind": "big", "who": spell, "amount": amount} for at, amount, spell in big]
-    out += [{"t": s["a"], "kind": "zone", "who": s["name"]} for s in location if s["kind"] != "world" and s["a"] > 0]
-    out += [{"t": f["b"], "kind": "boss", "who": f["name"]} for f in fights if f["ok"] and f["b"] < w.dur]
+    out += [{"t": s["a"], "kind": "zone", "who": s["label"]} for s in location if s["kind"] != "world" and s["a"] > 0]
+    out += [{"t": f["b"], "kind": "boss", "who": f["label"]}
+            for f in fights if f["kind"] == "killed" and f["b"] < w.dur]
     return sorted(out, key=lambda m: m["t"])
 
 
@@ -166,10 +168,11 @@ class CombatLogs:
         with self._lock:
             logs = self._covering(folder, w)
             location, fights = _location(logs, w), _fights(logs, w)
-            loading = [{"a": c[0], "b": c[1]} for a, b in _loading(folder, datetime.fromtimestamp(t0).year)
-                       if (c := w.clip(a, b))]
-            return {"location": location, "loading": loading, "fights": fights, "group": _group(logs, w),
-                    "heat": _heat(logs, w), "moments": _moments(logs, w, location, fights)}
+            loading = [{"a": c[0], "b": c[1], "kind": "loading"}
+                       for a, b in _loading(folder, datetime.fromtimestamp(t0).year) if (c := w.clip(a, b))]
+            return {"lanes": {"where": location + loading, "bosses": fights, "group": _group(logs, w),
+                              "action": _heat(logs, w)},
+                    "moments": _moments(logs, w, location, fights)}
 
 
 def _loading(folder: Path, year: int) -> list[tuple[float, float]]:
