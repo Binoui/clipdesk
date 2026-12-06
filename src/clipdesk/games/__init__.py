@@ -17,15 +17,11 @@ class Timeline(Protocol):
 class Game:
     id: str
     title: str
-    procs: tuple[str, ...]
-    audio: str
+    procs: Callable[["Config"], tuple[str, ...]]  # process names, any of which running starts a recording
+    audio: Callable[["Config"], str]              # the PipeWire application whose sound is recorded
     timeline: Callable[["Config"], Timeline]
 
 
 from . import wow
 
 GAMES = {wow.GAME.id: wow.GAME}
-
-
-def recording_games(cfg: "Config") -> dict[str, Game]:
-    return GAMES | {wow.GAME.id: wow.for_config(cfg)}
