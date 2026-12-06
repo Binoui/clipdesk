@@ -7,6 +7,7 @@ the contract in games/cs2/__init__.py, and appends them through the session's wr
 
 from __future__ import annotations
 
+import fcntl
 import hmac
 import json
 import os
@@ -588,7 +589,14 @@ def setup(cfg: Config) -> Path:
     if not 1 <= cfg.cs2_port <= 65535:
         raise ValueError(f"invalid CLIPDESK_CS2_PORT: {cfg.cs2_port}")
     cfg_path = _cfg_path(cfg)
-    token = read_token(cfg) or _cfg_token(cfg_path) or secrets.token_hex(16)
-    _write_private(_token_path(cfg), (token + "\n").encode("utf-8"))
-    _write_private(cfg_path, _render_cfg(cfg.cs2_port, token))
+    token_path = _token_path(cfg)
+    token_path.parent.mkdir(parents=True, exist_ok=True)
+    lock = os.open(token_path.parent, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        token = read_token(cfg) or _cfg_token(cfg_path) or secrets.token_hex(16)
+        _write_private(token_path, (token + "\n").encode("utf-8"))
+        _write_private(cfg_path, _render_cfg(cfg.cs2_port, token))
+    finally:
+        os.close(lock)
     return cfg_path
