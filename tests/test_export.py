@@ -30,19 +30,44 @@ def test_export_cuts_a_clip_and_describes_it(desk, media):
     clip = desk.inbox / "2026-11-20_triple-kill-1.mp4"
     assert clip.is_file()
     assert json.loads(clip.with_suffix(".json").read_text()) == meta
-    assert {k: meta[k] for k in ("file", "session", "part", "start", "end", "session_time", "note")} == {
-        "file": clip.name, "session": NAME, "part": 1, "start": 1.5, "end": 7.2, "session_time": 7.5,
+    assert {k: meta[k] for k in ("file", "session", "game", "part", "start", "end", "session_time", "note")} == {
+        "file": clip.name, "session": NAME, "game": "wow", "part": 1, "start": 1.5, "end": 7.2, "session_time": 7.5,
         "note": "they all jump me"}
     # a stream copy starts on the keyframe before the start mark (7.0 s here), so the file has 0.5 s of lead
     assert 6.1 <= length(clip) <= 6.35
     [kill] = meta["events"]
     assert (kill["kind"], kill["who"]) == ("kill", "Foe") and abs(kill["t"] - 3.0) <= 0.15
 
-    assert desk.get("/api/state").json()["clips"] == [meta]
+    assert desk.get("/api/state").json()["clips"] == [
+        {**meta, "summary": {"places": [], "counts": [{"n": 1, "one": "kill", "many": "kills"}]}}]
     assert desk.get(f"/clip/{clip.name}").body == clip.read_bytes()
     again = desk.post("/api/export", {"name": NAME, "part": 1, "start": 1.5, "end": 7.2, "label": "Triple Kill!"})
     assert again.json()["file"] == "2026-11-20_triple-kill-2.mp4"
     assert not list((desk.root / NAME).glob(".export-*"))  # the joined pieces are cleaned up
+
+
+def test_clip_events_keep_their_fields_and_order(desk, media):
+    d = use_media(media, desk.root)
+    (d / "tags").write_text(f"{T0 + 12:.3f}\n")
+    CombatLog(desk.logs, T0 - 5).kill(T0 + 10, foe("Foe")).kill(T0 + 14, foe("Bar")).write()
+    meta = desk.post("/api/export", {"name": NAME, "start": 8.0, "end": 16.0, "label": "pair"}).json()
+    events = json.loads((desk.inbox / meta["file"]).with_suffix(".json").read_text())["events"]
+    assert [list(e) for e in events] == [["kind", "who", "t"], ["t", "kind"], ["kind", "who", "t", "multi"]]
+    assert [(e["kind"], e.get("who"), e.get("multi")) for e in events] == [
+        ("kill", "Foe", None), ("tag", None, None), ("kill", "Bar", 2)]
+    lead = length(desk.inbox / meta["file"]) - 8.0
+    assert [round(e["t"] - lead, 1) for e in events] == [2.0, 4.0, 6.0]
+
+
+def test_a_pruned_sessions_clip_still_counts_its_kills(desk, media):
+    use_media(media, desk.root)
+    CombatLog(desk.logs, T0 - 5).kill(T0 + 10, foe("Foe")).write()
+    meta = desk.post("/api/export", {"name": NAME, "start": 8.0, "end": 12.0, "label": "old"}).json()
+    sidecar = (desk.inbox / meta["file"]).with_suffix(".json")
+    sidecar.write_text(json.dumps({k: v for k, v in meta.items() if k != "game"}))  # cut before games were recorded
+    shutil.rmtree(desk.root / NAME)
+    [clip] = desk.get("/api/state").json()["clips"]
+    assert clip["summary"] == {"places": [], "counts": [{"n": 1, "one": "kill", "many": "kills"}]}
 
 
 def test_export_refuses_what_it_cannot_cut(desk, media):
@@ -84,7 +109,8 @@ def test_old_single_file_session(desk, media):
     assert (desk.root / ".thumbs" / OLD / "00001.jpg").is_file()
 
     CombatLog(desk.logs, OLD_START - 5).kill(OLD_START + 8, foe("Foe")).write()
-    assert desk.get(f"/api/timeline?name={OLD}&part=0").json()["moments"] == [{"t": 8.0, "kind": "kill", "who": "Foe"}]
+    assert desk.get(f"/api/timeline?name={OLD}&part=0").json()["moments"] == [
+        {"t": 8.0, "kind": "kill", "text": "Killed Foe"}]
     meta = desk.post("/api/export", {"name": OLD, "start": 4.0, "end": 12.0, "label": "old one"}).json()
     assert meta["file"] == "2026-11-19_old-one-1.mp4" and meta["session_time"] == 4.0
     assert length(desk.inbox / meta["file"]) == pytest.approx(8.0, abs=0.15)

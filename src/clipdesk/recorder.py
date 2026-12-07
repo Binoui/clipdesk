@@ -15,7 +15,7 @@ from datetime import datetime
 from pathlib import Path
 
 from .config import Config
-from .games import Game, recording_games
+from .games import GAMES, Game
 from .store import HlsSession, Store
 
 TICK = 3.0        # seconds between looks at whether the game is running
@@ -64,7 +64,7 @@ def command(cfg: Config, session: HlsSession, audio: str) -> list[str]:
 class Recorder:
     def __init__(self, cfg: Config, store: Store, running=game_running, *, games: Iterable[Game] | None = None):
         self.cfg, self.store, self.running = cfg, store, running
-        self.games = tuple(recording_games(cfg).values() if games is None else games)
+        self.games = tuple(GAMES.values() if games is None else games)
         self.game: Game | None = None
         self.gsr: subprocess.Popen | None = None
         self.ticks = 0
@@ -87,16 +87,16 @@ class Recorder:
             self.stop()
             self.tidy()
         if self.game:
-            if not any(self.running(proc) for proc in self.game.procs):
+            if not any(self.running(proc) for proc in self.game.procs(self.cfg)):
                 log(f"{self.game.title} closed, stopping")
                 self.stop()
                 self.tidy()
         else:
             for game in self.games:
-                if any(self.running(proc) for proc in game.procs):
+                if any(self.running(proc) for proc in game.procs(self.cfg)):
                     session = self.store.begin(game.id)
                     log(f"{game.title} running, recording {session.name}")
-                    self.gsr = subprocess.Popen(command(self.cfg, session, game.audio))
+                    self.gsr = subprocess.Popen(command(self.cfg, session, game.audio(self.cfg)))
                     self.game = game
                     break
         self.ticks += 1

@@ -125,7 +125,8 @@ def test_recording_writes_the_game_with_wow_overrides(tmp_path, fakes, capsys):
 def test_another_games_process_starts_its_own_session(tmp_path, fakes):
     fakes("gpu-screen-recorder", FAKE_GSR)
     root = tmp_path / "sessions"
-    other = Game("other", "Other Game", ("Other.exe", "other"), "Other Audio", GAMES["wow"].timeline)
+    other = Game("other", "Other Game", lambda cfg: ("Other.exe", "other"), lambda cfg: "Other Audio",
+                 GAMES["wow"].timeline)
     rec = Recorder(config(root), Store(root), running=lambda proc: proc == "other",
                    games=(*GAMES.values(), other))
     rec.start()

@@ -12,6 +12,7 @@ async function call(path, body) {
 const of = (name, part) => `?name=${encodeURIComponent(name)}&part=${part}`;
 
 export const getState = () => call('/api/state');
+export const getGames = () => call('/api/games');
 export const getPart = (name, part) => call('/api/part' + of(name, part));
 export const getTimeline = (name, part) => call('/api/timeline' + of(name, part));
 export const exportClip = clip => call('/api/export', clip);  // { name, part, start, end, label, note }

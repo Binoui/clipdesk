@@ -1,8 +1,9 @@
-"""The game's log lined up with a recording."""
+"""The game's timeline lined up with a recording, in the lanes, words and order its tables give."""
 
 import time
 
-from .games import Timeline
+from .config import Config
+from .games import TAG, Game, Heat, Kind, Spans
 from .store import Part, Session
 
 SUMMARY_TTL = 60.0  # a part's summary is rebuilt at most this often
@@ -10,24 +11,37 @@ LIVE_TTL = 15.0     # ...and this often while it is being recorded
 
 
 class Timelines:
-    def __init__(self, game: Timeline | None = None):
+    """One game's timelines: /api/timeline, the session list's summaries and the moments in exported clips.
+
+    Without a game (a session whose game file names no registered game) every timeline is empty and has no lanes.
+    """
+
+    def __init__(self, game: Game | None = None, cfg: Config | None = None):
         self.game = game
+        self.builder = game.timeline(cfg) if game else None
         self._summaries: dict[tuple[str, int], tuple[float, int, dict]] = {}
 
     def _build(self, t0: float, dur: float) -> dict:
-        if self.game is not None:
-            return self.game.build(t0, dur)
-        n = max(0, int(dur) + 1)
-        return {"location": [], "loading": [], "fights": [], "group": [],
-                "heat": {"out": [0] * n, "in": [0] * n}, "moments": []}
+        return self.builder.build(t0, dur) if self.builder else {"lanes": {}, "moments": []}
 
     def of_part(self, session: Session, part: Part) -> dict:
-        """The lanes of one part and its tags, in part seconds."""
+        """One part's timeline for the page, in part seconds: every lane the game declares, in its order and
+        empty or not, the moments worded, and your tags."""
         clock = session.clock(part)
-        tl = self._build(clock.wall(0), part.duration)
+        built = self._build(clock.wall(0), part.duration)
         end = float("inf") if part.live else part.duration
-        tl["tags"] = [t for t in (round(clock.of_session(s), 3) for s in session.tags()) if 0 <= t <= end]
-        return tl
+        return {"game": session.game, "lanes": [_lane(lane, built["lanes"]) for lane in self._lanes()],
+                "moments": [self._moment(m) for m in built["moments"]],
+                "tags": [t for t in (round(clock.of_session(s), 3) for s in session.tags()) if 0 <= t <= end]}
+
+    def _lanes(self) -> tuple[Spans | Heat, ...]:
+        return self.game.lanes if self.game else ()
+
+    def _moment(self, m: dict) -> dict:
+        out = {"t": m["t"], "kind": m["kind"], "text": self.game.moment[m["kind"]].says(m)}
+        if "multi" in m:
+            out["multi"] = m["multi"]
+        return out
 
     def events(self, session: Session, a: float, b: float) -> list[dict]:
         """The game's moments and your tags from session seconds a to b, with t in seconds from a."""
@@ -36,27 +50,64 @@ class Timelines:
         return sorted(evs, key=lambda e: e["t"])
 
     def summary(self, session: Session, part: Part) -> dict:
-        """What a part holds, for the session list: the places you went, kills, deaths, bosses."""
+        """What a part holds, for the session list: the places you went and how many of each counted kind."""
         key, now = (session.name, part.index), time.time()
         hit = self._summaries.get(key)
         if hit and hit[1] == int(part.duration) and now - hit[0] < (LIVE_TTL if part.live else SUMMARY_TTL):
             return hit[2]
         try:
-            tl = self._build(session.clock(part).wall(0), part.duration)
-        except Exception:  # a combat log problem never costs the list
+            built = self._build(session.clock(part).wall(0), part.duration)
+        except Exception:  # a log problem never costs the list
             return {}
-        places: dict[str, dict] = {}
-        for s in tl["location"]:
-            if s["kind"] != "world":
-                places.setdefault(s["name"], {"name": s["name"], "kind": s["kind"], "n": 0})["n"] += 1
-        if not places:  # open world only: the two zones you spent the longest in
-            spent: dict[str, float] = {}
-            for s in tl["location"]:
-                spent[s["name"]] = spent.get(s["name"], 0.0) + s["b"] - s["a"]
-            places = {n: {"name": n, "kind": "world", "n": 1} for n in sorted(spent, key=lambda n: -spent[n])[:2]}
-        kinds = [m["kind"] for m in tl["moments"]]
-        out = {"places": list(places.values()), "kills": kinds.count("kill"),
-               "multi": sum(m.get("multi") == 2 for m in tl["moments"]),
-               "deaths": kinds.count("death"), "bosses": kinds.count("boss")}
+        out = {"places": self._places(built["lanes"]), "counts": self._counts(built["moments"])}
         self._summaries[key] = (now, int(part.duration), out)
         return out
+
+    def _places(self, lanes: dict) -> list[dict]:
+        """The places lane's spans by label in first-seen order; minor ones only when there is no other, and then
+        the two you spent the longest in."""
+        lane = next((lane for lane in self._lanes() if isinstance(lane, Spans) and lane.places), None)
+        if not lane:
+            return []
+        kinds = {k.id: k for k in lane.kinds}
+        spans = [x for x in lanes.get(lane.id, []) if x.get("label") and not kinds[x["kind"]].over]
+        seen: dict[str, int] = {}
+        for x in spans:
+            if not kinds[x["kind"]].minor:
+                seen[x["label"]] = seen.get(x["label"], 0) + 1
+        if not seen:
+            spent: dict[str, float] = {}
+            for x in spans:
+                spent[x["label"]] = spent.get(x["label"], 0.0) + x["b"] - x["a"]
+            seen = {name: 1 for name in sorted(spent, key=lambda name: -spent[name])[:2]}
+        return [{"name": lane.places.short.get(name, name), "n": n} for name, n in seen.items()]
+
+    def _counts(self, moments: list[dict]) -> list[dict]:
+        out = []
+        for k in self._counted():
+            out += _count(sum(m["kind"] == k.id for m in moments), k.chip.one, k.chip.many)
+            if k.multi:
+                streaks = sum(m["kind"] == k.id and m.get("multi") == 2 for m in moments)
+                out += _count(streaks, k.multi.one, k.multi.many)
+        return out
+
+    def _counted(self) -> list[Kind]:
+        return [k for k in self.game.kinds if k != TAG and k.chip and k.chip.counted] if self.game else []
+
+    def headline(self, events: list[dict]) -> list[dict]:
+        """A clip's count of the game's first counted kind, for its line in the session list."""
+        k = next(iter(self._counted()), None)
+        return _count(sum(e.get("kind") == k.id for e in events), k.chip.one, k.chip.many) if k else []
+
+
+def _lane(lane: Spans | Heat, built: dict) -> dict:
+    data = built.get(lane.id)
+    if isinstance(lane, Heat):
+        return {"id": lane.id, "up": data["up"] if data else [], "down": data["down"] if data else []}
+    kinds = {k.id: k for k in lane.kinds}
+    return {"id": lane.id, "spans": [{"a": x["a"], "b": x["b"], "kind": x["kind"], "label": x.get("label", ""),
+                                      "tip": kinds[x["kind"]].says(x)} for x in data or []]}
+
+
+def _count(n: int, one: str, many: str) -> list[dict]:
+    return [{"n": n, "one": one, "many": many}] if n else []

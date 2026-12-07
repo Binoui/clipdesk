@@ -35,7 +35,8 @@ class Inbox:
                 meta = json.loads(j.read_text())
             except (OSError, ValueError):
                 continue
-            if (self.path / meta.get("file", "")).exists():
+            file = meta.get("file") if isinstance(meta, dict) else None
+            if isinstance(file, str) and (self.path / file).is_file():
                 out.append(meta)
         return out
 
@@ -69,8 +70,8 @@ def export(inbox: Inbox, timelines: Timelines, session: Session, part: Part, sta
     with session.footage(a, b) as (src, at):
         dst = inbox.new_clip(session.day, label)
         ffmpeg.cut(src, at, b - a, dst)
-    meta = {"file": dst.name, "session": session.name, "part": part.index, "start": round(start, 3),
-            "end": round(end, 3), "session_time": round(a, 3), "note": note,
+    meta = {"file": dst.name, "session": session.name, "game": session.game, "part": part.index,
+            "start": round(start, 3), "end": round(end, 3), "session_time": round(a, 3), "note": note,
             "exported": datetime.now().isoformat(timespec="seconds")}
     try:
         meta["events"] = clip_events(timelines, session, a, b, dst)

@@ -133,9 +133,8 @@ video { max-width: 100%; max-height: 100%; display: block; cursor: pointer; }
 .overview .ovsel { position: absolute; top: 8px; bottom: 8px; background: var(--accent); opacity: .7; pointer-events: none; }
 .overview .ovstart { position: absolute; top: 2px; bottom: 2px; width: 2px; margin-left: -1px; background: var(--accent); pointer-events: none; }
 .overview .ovhead { position: absolute; top: -2px; bottom: -2px; width: 2px; margin-left: -1px; background: #fff; pointer-events: none; }
-.overview .ovm { position: absolute; top: 5px; bottom: 5px; width: 2px; margin-left: -1px; pointer-events: none; }
+.overview .ovm { position: absolute; top: 5px; bottom: 5px; width: 2px; margin-left: -1px; background: var(--c); pointer-events: none; }
 .overview .ovdone { position: absolute; bottom: 0; height: 3px; min-width: 2px; background: var(--saved); pointer-events: none; }
-.ovm.kill { background: #e5484d; } .ovm.death { background: #e8e6e1; } .ovm.boss { background: #b48cff; } .ovm.zone { background: #4aa3e8; }
 
 /* your tags (Alt+F12 in game): green flags on the strip; exported clips: a blue underline */
 .marks { position: absolute; inset: 0; pointer-events: none; }
@@ -147,9 +146,8 @@ video { max-width: 100%; max-height: 100%; display: block; cursor: pointer; }
   box-shadow: inset 0 -3px 0 var(--saved); }
 .done span { position: absolute; left: 4px; bottom: 7px; background: rgba(0,0,0,.75); color: var(--saved); font-size: 11px;
   padding: 0 5px; border-radius: 3px; white-space: nowrap; }
-.ovm.tag, .dot.tag { background: var(--tag); }
 
-/* game timeline: lanes from the combat log on the strip's time axis */
+/* the game's lanes on the strip's time axis */
 .tl { margin-top: 4px; display: flex; flex-direction: column; gap: 3px; user-select: none; touch-action: none; }
 .tl:empty { display: none; }
 .lane { position: relative; height: 18px; background: #17181b; border-radius: 4px; overflow: hidden; cursor: pointer; }
@@ -158,41 +156,23 @@ video { max-width: 100%; max-height: 100%; display: block; cursor: pointer; }
 .sp { position: absolute; top: 0; bottom: 0; padding: 0 5px; font-size: 11px; line-height: 18px; white-space: nowrap;
   overflow: hidden; text-overflow: ellipsis; color: #f1efe9; border-radius: 3px; box-shadow: inset -1px 0 0 rgba(0,0,0,.6);
   pointer-events: none; }
-.sp.world { background: #33353c; color: #c9c6bf; }
-.sp.bg { background: #8a2f33; }
-.sp.arena { background: #9a5a1c; }
-.sp.instance { background: #4f3a86; }
-.sp.loading { z-index: 1; background: repeating-linear-gradient(135deg, #2c2d32 0 4px, #1c1d21 4px 8px); }
-.sp.boss { background: #5e4596; }
-.sp.boss.wipe { background: #4a4c54; }
-.sp.group { background: #24506e; }
-.sp.group.raid { background: #2d3f73; }
-.mo { position: absolute; top: 50%; width: 10px; height: 10px; margin: -5px 0 0 -5px; border-radius: 50%;
-  box-shadow: 0 0 0 1.5px rgba(0,0,0,.8); pointer-events: none; }
-.mo.kill, .dot.kill { background: #e5484d; }
-.mo.kill.multi { box-shadow: 0 0 0 1.5px rgba(0,0,0,.8), 0 0 0 3.5px #e5484d; }
-.mo.death, .dot.death { background: #e8e6e1; }
-.mo.death { width: 9px; height: 9px; margin: -4.5px 0 0 -4.5px; border-radius: 2px; transform: rotate(45deg); }
-.mo.big, .dot.big { background: var(--accent); }
-.mo.big { width: 8px; height: 8px; margin: -4px 0 0 -4px; }
-.mo.interrupt, .dot.interrupt { background: #3fc1c9; }
-.mo.interrupt { width: 7px; height: 7px; margin: -3.5px 0 0 -3.5px; border-radius: 1px; }
-.mo.tag { background: var(--tag); width: 4px; height: 14px; margin: -7px 0 0 -2px; border-radius: 1px; }
-.mo.hk, .mo.mob { width: 2px; height: 8px; margin: -4px 0 0 -1px; border-radius: 0; box-shadow: none; }
-.mo.hk { background: rgba(229, 72, 77, .55); }
-.mo.mob { background: rgba(232, 176, 74, .45); }
-.dot.boss { background: #b48cff; }
-/* the same shapes as in the moments lane, for the chips, the list and the legend */
-.dot { display: inline-block; flex: none; width: 8px; height: 8px; border-radius: 50%; margin: 0 4px 0 2px; }
-.dot.death { border-radius: 1px; transform: rotate(45deg) scale(.85); }
-.dot.interrupt { border-radius: 1px; }
-.dot.tag { width: 4px; height: 12px; border-radius: 1px; margin: 0 6px 0 4px; vertical-align: -2px; }
-.dot.multi { box-shadow: 0 0 0 1.5px var(--panel), 0 0 0 3px #e5484d; margin: 0 7px 0 4px; }
-.dot.hk, .dot.mob { width: 2px; height: 10px; border-radius: 0; margin: 0 7px 0 5px; vertical-align: -1px; }
-.dot.hk { background: rgba(229, 72, 77, .7); } .dot.mob { background: rgba(232, 176, 74, .6); }
+.sp.over { z-index: 1; }
+/* a moment's mark: the game gives its colour (--c) and size (--w, --h), and its shape is one of these */
+.mo { position: absolute; top: 50%; width: var(--w); height: var(--h); margin: calc(var(--h) / -2) 0 0 calc(var(--w) / -2);
+  border-radius: 50%; background: var(--c); box-shadow: 0 0 0 1.5px rgba(0,0,0,.8); pointer-events: none; }
+.mo[data-shape=diamond] { border-radius: 2px; transform: rotate(45deg); }
+.mo[data-shape=square], .mo[data-shape=bar] { border-radius: 1px; }
+.mo[data-shape=tick] { border-radius: 0; box-shadow: none; }
+.mo.multi { box-shadow: 0 0 0 1.5px rgba(0,0,0,.8), 0 0 0 3.5px var(--c); }
+/* the same shapes at chip size, for the chips, the list and the legend */
+.dot { display: inline-block; flex: none; width: 8px; height: 8px; border-radius: 50%; margin: 0 4px 0 2px; background: var(--c); }
+.dot[data-shape=diamond] { border-radius: 1px; transform: rotate(45deg) scale(.85); }
+.dot[data-shape=square] { border-radius: 1px; }
+.dot[data-shape=bar] { width: 4px; height: 12px; border-radius: 1px; margin: 0 6px 0 4px; vertical-align: -2px; }
+.dot.multi { box-shadow: 0 0 0 1.5px var(--panel), 0 0 0 3px var(--c); margin: 0 7px 0 4px; }
+.dot[data-shape=tick] { width: 2px; height: 10px; border-radius: 0; margin: 0 7px 0 5px; vertical-align: -1px; }
 .dot.saved { width: 12px; height: 3px; border-radius: 0; background: var(--saved); vertical-align: 2px; }
-.dot.out { border-radius: 0; background: var(--accent); width: 4px; height: 10px; margin: 0 6px 0 4px; vertical-align: -1px; }
-.dot.in { border-radius: 0; background: #e5484d; width: 4px; height: 10px; margin: 0 6px 0 4px; vertical-align: -1px; }
+.dot.series { border-radius: 0; width: 4px; height: 10px; margin: 0 6px 0 4px; vertical-align: -1px; }
 
 .row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 10px; }
 .rgroup { margin-left: auto; display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; }

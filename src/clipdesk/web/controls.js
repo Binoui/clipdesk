@@ -2,7 +2,8 @@
 
 import * as act from './actions.js';
 import { $, toast } from './dom.js';
-import { fmt, fmtClip, fmtSpan } from './format.js';
+import { dot, tablesOf, titles } from './events.js';
+import { esc, fmt, fmtClip, fmtSpan } from './format.js';
 import { seek, togglePlay, v } from './player.js';
 import { s, clockAt, hasClip, isZoomed, on, span } from './state.js';
 
@@ -36,6 +37,22 @@ $('zoom').onclick = act.zoomIn; $('showAll').onclick = act.showAll; $('now').onc
 $('split').onclick = act.splitNow; $('tagNow').onclick = act.tagNow;
 // a control clicked with the mouse gives the keyboard back, so Space keeps meaning play
 document.addEventListener('click', e => { const b = e.target.closest('button, a.item'); if (b && e.detail > 0) b.blur(); });
+
+// what the panel says about the games: R's line, and the legend of the open part's game, else the newest
+// session's, else the first one this version records
+let legendOf = null;
+function helpText() {
+  $('nowHelp').textContent = `jump to now, while ${titles()} is recording`;
+  const x = s.list.sessions[0], g = s.game || tablesOf(x ? x.game.id : Object.keys(s.games)[0]);
+  if (g === legendOf) return;
+  legendOf = g;
+  const row = (d, label) => `<span>${d}${esc(label)}</span>`;
+  const series = [...g.lanes.values()].filter(l => l.type === 'heat').flatMap(l => [l.up, l.down]);
+  $('legend').innerHTML = g.legend.map(k => row(dot(k), k.legend) + (k.multi ? row(dot(k, true), k.multi) : '')).join('') +
+    series.map(x => row(`<i class="dot series" style="--c:${esc(x.color)}"></i>`, x.legend)).join('') +
+    row('<i class="dot saved"></i>', 'Already exported as a clip');
+}
+on('list part timeline', helpText);
 
 function toggleHelp(open) {
   const h = $('help');
