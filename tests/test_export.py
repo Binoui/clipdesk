@@ -130,3 +130,15 @@ def test_retag_adds_moments_to_clips_exported_without_them(desk, media):
         [kill] = json.loads(sidecar.read_text())["events"]
         assert kill["who"] == "Foe" and abs(kill["t"] - 3.0) <= 0.15
     assert desk.run(RETAG) == ""  # nothing left to do
+
+
+def test_write_leaves_existing_sidecar_whole_on_encode_error(tmp_path):
+    from clipdesk import export
+
+    clip = tmp_path / "2026-11-20_keep-1.mp4"
+    sidecar = clip.with_suffix(".json")
+    original = '{"file": "2026-11-20_keep-1.mp4"}\n'
+    sidecar.write_text(original, encoding="utf-8")
+    with pytest.raises(UnicodeEncodeError):
+        export.write({"file": clip.name, "note": "\ud800"}, clip)
+    assert sidecar.read_text(encoding="utf-8") == original

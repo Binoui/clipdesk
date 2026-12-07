@@ -1,4 +1,4 @@
-"""What the tests share: throwaway sessions, a combat log writer, and a clip desk serving them.
+"""What the tests share: throwaway sessions, game log writers, and a clip desk serving them.
 
 The API tests talk to a real server process over HTTP, so they hold whatever the code behind it looks like.
 """
@@ -133,6 +133,22 @@ class CombatLog:
             out.append(f"{d.month}/{d.day}/{d.year} {d:%H:%M:%S}.{round((at - whole) * 10000):04d}  {body}\n")
         self.path.parent.mkdir(parents=True, exist_ok=True)
         self.path.write_text("".join(out))
+        return self.path
+
+
+class Events:
+    """Write a session's game events in the order they arrive."""
+
+    def __init__(self, session: Path):
+        self.path = session / "events.jsonl"
+        self.lines: list[dict] = []
+
+    def add(self, at: float, kind: str, **fields) -> "Events":
+        self.lines.append({"at": at, "kind": kind, **fields})
+        return self
+
+    def write(self) -> Path:
+        self.path.write_text("".join(json.dumps(event) + "\n" for event in self.lines), encoding="utf-8")
         return self.path
 
 

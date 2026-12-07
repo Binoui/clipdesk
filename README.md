@@ -1,15 +1,15 @@
 # Clip desk
 
-Steam-style background recording for World of Warcraft on Linux (Hyprland), plus a small web page to
-scrub through your sessions and export trimmed clips.
+Steam-style background recording for World of Warcraft and Counter-Strike 2 on Linux (Hyprland), plus
+a small web page to scrub through your sessions and export trimmed clips.
 
-- While `Wow.exe` runs, `gpu-screen-recorder` records the screen and WoW's own sound into 6 s HLS pieces.
+- While a supported game runs, `gpu-screen-recorder` records the screen and the game's sound into 6 s HLS pieces.
   Nothing to start or stop; a crash loses at most the last few seconds.
 - The oldest sessions are deleted once the folder passes a size cap (120 GB by default).
 - **Alt+F10** opens the clip desk on the last 30 s. **Alt+F12** tags the moment right after a play.
   **Alt+F11** starts a new part of a long session.
-- The clip desk reads WoW's combat log and draws lanes under the timeline: zone, bosses, group, your
-  actions, kills and deaths. Exported clips get a `.json` beside them with the moments inside the clip.
+- The clip desk draws the game's lanes under the timeline. Exported clips get a `.json` beside them with
+  the moments inside the clip.
 - Python with no dependencies, and a page with no build step. Listens on 127.0.0.1 only.
 
 ## Needs
@@ -46,6 +46,12 @@ bind = ALT, F12, exec, ~/.local/bin/clipdesk tag
 Reload Hyprland (or log out and back in), start WoW, and turn on combat logging in game (`/combatlog`)
 if you want the timeline lanes.
 
+## Games
+
+- **World of Warcraft** reads the game's combat log for zones, bosses, groups, actions, kills, and deaths.
+- **Counter-Strike 2** reads `events.jsonl` in the session folder for maps, rounds, kills, deaths, and bomb
+  events. The CS2 collector is a follow-up. Without an events file, the recording plays with no game lanes.
+
 ## Update
 
 ```bash
@@ -75,8 +81,9 @@ variable is passed on to both background services.
 | `CLIPDESK_HOST` | (any) | only autostart on the machine with this hostname |
 | `GSR_MONITOR` | DP-3 if present, else the focused one | monitor to record (`hyprctl monitors`) |
 
-If your clips are silent, check the application's name with `gpu-screen-recorder --list-application-audio`
-and set `CLIPDESK_AUDIO` to it.
+If your WoW clips are silent, check the application's name with `gpu-screen-recorder --list-application-audio`
+and set `CLIPDESK_AUDIO` to it. Counter-Strike 2 records the PipeWire application `Counter-Strike 2`, a name
+not yet checked in a real match.
 
 Logs: `journalctl --user -u wow-recorder -u clipdesk -f`.
 
@@ -88,7 +95,7 @@ uv run pytest                   # needs ffmpeg for the export tests
 uv tool install --editable .    # the clipdesk command then runs this checkout
 ```
 
-The tests build throwaway sessions and a combat log, start a real server on them and check what the
+The tests build throwaway sessions and game logs, start a real server on them and check what the
 page gets, so they hold whatever the code behind the API looks like. The recorder is tested with a
 stand-in for `gpu-screen-recorder`.
 
@@ -99,7 +106,7 @@ src/clipdesk/
   store.py          the sessions folder: pieces, parts, splits, tags, pruning (its layout is at the top)
   clock.py          the time bases: wall clock, session, part, clip
   recorder.py       starts and stops gpu-screen-recorder with the game
-  timeline.py       the game's log lined up with a recording
+  timeline.py       the game's events lined up with a recording
   export.py         cutting a clip (ffmpeg stream copy, no re-encode) and its .json
   desk.py           what the page can ask for, as plain data
   server.py         HTTP around desk.py: one line per route
@@ -107,10 +114,12 @@ src/clipdesk/
   games/            the game registry, and what a game declares (its docstring is the contract)
   games/wow/        WoW's tables in __init__.py; its combat log: parse.py reads a file as it grows,
                     timeline.py builds the lanes
+  games/cs2/        CS2's tables and events.jsonl contract in __init__.py; timeline.py builds the lanes
   web/              the page: index.html, style.css and one module per part of it (main.js lists them)
 tests/
 
 <sessions folder>/<start time>/game   the recorded game's id
+<sessions folder>/<start time>/events.jsonl   CS2 events in wall-clock order
 ```
 
 Rules that keep it small:
@@ -129,8 +138,8 @@ Rules that keep it small:
 A game is a folder under `src/clipdesk/games/` and one entry in `GAMES`. The entry holds the process names
 and sound to record, a timeline builder, and two tables: the lanes, in draw order, and the kinds of spans and
 moments, with the words, colours and mark shapes the page draws. `games/wow/__init__.py` is the example and
-the docstring of `games/__init__.py` is the contract. The builder's `build(t0, dur)` returns everything
-between wall-clock `t0` and `t0 + dur`, in seconds from `t0`:
+the docstring of `games/__init__.py` is the contract. A builder can read a game log or take the session's
+events, as CS2 does. It returns everything between wall-clock `t0` and `t0 + dur`, in seconds from `t0`.
 
 ```
 {"lanes": {"where": [{"a": 10.0, "b": 100.0, "kind": "bg", "label": "Alterac Valley"}, ...],
