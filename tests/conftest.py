@@ -1,4 +1,4 @@
-"""What the tests share: throwaway sessions, game log writers, and a clip desk serving them.
+"""What the tests share: throwaway sessions, game log writers, and Pépite serving them.
 
 The API tests talk to a real server process over HTTP, so they hold whatever the code behind it looks like.
 """
@@ -21,8 +21,8 @@ import pytest
 
 REPO = Path(__file__).resolve().parent.parent
 STANDIN_GSR = Path(__file__).resolve().parent / "standin_gsr.py"
-SERVE = [sys.executable, "-m", "clipdesk", "serve"]
-RETAG = [sys.executable, "-m", "clipdesk", "retag"]
+SERVE = [sys.executable, "-m", "pepite", "serve"]
+RETAG = [sys.executable, "-m", "pepite", "retag"]
 
 
 def free_port() -> int:
@@ -50,7 +50,7 @@ def make_steam_cs2(home: Path, *, library: Path | None = None, legacy: bool = Fa
             '\t}\n}\n',
             encoding="utf-8",
         )
-    return cs2, cfg_dir / "gamestate_integration_clipdesk.cfg"
+    return cs2, cfg_dir / "gamestate_integration_pepite.cfg"
 
 START = datetime(2026, 11, 20, 20, 0, 0).timestamp()  # when the test session's folder was named
 SKEW = 0.4  # the first frame comes this long after the folder is named
@@ -191,7 +191,7 @@ class Response:
 
 
 class Desk:
-    """A clip desk on throwaway folders. The server starts on the first request, so set the files up first."""
+    """Pépite on throwaway folders. The server starts on the first request, so set the files up first."""
 
     def __init__(self, tmp: Path):
         self.root, self.inbox, self.wow = tmp / "sessions", tmp / "inbox", tmp / "wow"
@@ -203,8 +203,8 @@ class Desk:
         self.port = free_port()
 
     def env(self) -> dict:
-        return {**os.environ, "CLIPDESK_DIR": str(self.root), "CLIPDESK_INBOX": str(self.inbox),
-                "CLIPDESK_WOW": str(self.wow), "CLIPDESK_PORT": str(self.port), "CLIPDESK_CAP_GB": self.cap_gb}
+        return {**os.environ, "PEPITE_DIR": str(self.root), "PEPITE_INBOX": str(self.inbox),
+                "PEPITE_WOW": str(self.wow), "PEPITE_PORT": str(self.port), "PEPITE_CAP_GB": self.cap_gb}
 
     def start(self) -> None:
         self.proc = subprocess.Popen(SERVE, env=self.env(), cwd=self.root)
@@ -214,7 +214,7 @@ class Desk:
                     return
             except OSError:
                 time.sleep(0.05)
-        raise RuntimeError("the clip desk did not start")
+        raise RuntimeError("Pépite did not start")
 
     def stop(self) -> None:
         if self.proc:

@@ -13,10 +13,10 @@ from pathlib import Path
 
 import pytest
 
-from clipdesk.config import Config
-from clipdesk.games import GAMES, Game
-from clipdesk.recorder import Recorder, game_running, monitor
-from clipdesk.store import Store, room
+from pepite.config import Config
+from pepite.games import GAMES, Game
+from pepite.recorder import Recorder, game_running, monitor
+from pepite.store import Store, room
 from conftest import START, folder_size, make_session, session_name
 
 # stands in for gpu-screen-recorder: writes a playlist and one piece, closes the playlist when interrupted
@@ -41,7 +41,7 @@ def wait_for(check, seconds=3.0):
 
 
 def config(root: Path, **over) -> Config:
-    return replace(Config.from_env({"CLIPDESK_DIR": str(root), "GSR_MONITOR": "HDMI-1"}), **over)
+    return replace(Config.from_env({"PEPITE_DIR": str(root), "GSR_MONITOR": "HDMI-1"}), **over)
 
 
 def test_records_while_the_game_runs(tmp_path, fakes):
@@ -88,8 +88,8 @@ def test_a_recorder_that_dies_is_started_again(tmp_path, fakes):
 def test_recording_writes_the_game_with_wow_overrides(tmp_path, fakes, capsys):
     fakes("gpu-screen-recorder", FAKE_GSR)
     root = tmp_path / "sessions"
-    cfg = Config.from_env({"CLIPDESK_DIR": str(root), "GSR_MONITOR": "HDMI-1",
-                           "CLIPDESK_PROC": "Other.exe", "CLIPDESK_AUDIO": "WoW Audio"})
+    cfg = Config.from_env({"PEPITE_DIR": str(root), "GSR_MONITOR": "HDMI-1",
+                           "PEPITE_PROC": "Other.exe", "PEPITE_AUDIO": "WoW Audio"})
     rec = Recorder(cfg, Store(root), running=lambda proc: proc == "Other.exe")
     rec.start()
     try:
@@ -242,7 +242,7 @@ def test_game_running_matches_the_process_name():
 # ---------- the command ----------
 
 LOGGED = '#!/bin/sh\necho "$@" >> "$CALLS/$(basename "$0")"\n'
-CLI = [sys.executable, "-m", "clipdesk"]
+CLI = [sys.executable, "-m", "pepite"]
 
 
 def test_tag_hotkey_says_how_it_went(desk, fakes):
@@ -255,7 +255,7 @@ def test_tag_hotkey_says_how_it_went(desk, fakes):
     said = fakes.calls / "notify-send"
 
     desk.run([*CLI, "tag"])
-    assert wait_for(said.exists) and said.read_text() == "-a Clip desk -t 1500 -i bookmark-new Tagged (1 this session)\n"
+    assert wait_for(said.exists) and said.read_text() == "-a Pépite -t 1500 -i bookmark-new Tagged (1 this session)\n"
     assert len((d / "tags").read_text().split()) == 1
     desk.run([*CLI, "split"])
     assert wait_for(lambda: "Part 2 started" in said.read_text())
@@ -268,28 +268,33 @@ def test_hotkey_without_a_clip_desk(desk, fakes):
     fakes("notify-send", LOGGED)
     desk.run([*CLI, "tag"])  # nothing listens on the port
     assert wait_for((fakes.calls / "notify-send").exists)
-    assert "clip desk not answering" in (fakes.calls / "notify-send").read_text()
+    assert "Pépite not answering" in (fakes.calls / "notify-send").read_text()
 
 
 def test_autostart_starts_the_services_that_are_not_running(desk, fakes, monkeypatch):
-    fakes("systemctl", '#!/bin/sh\n[ "$4" = clipdesk ]\n')  # the clip desk runs, the recorder does not
+    fakes("systemctl", '#!/bin/sh\n[ "$4" = pepite ]\n')  # Pépite runs, the recorder does not
     fakes("systemd-run", LOGGED)
     monkeypatch.setenv("GSR_MONITOR", "DP-9")
     monkeypatch.setenv("WAYLAND_DISPLAY", "wayland-1")
     desk.start()
     desk.run([*CLI, "autostart"])
     [call] = (fakes.calls / "systemd-run").read_text().splitlines()
-    assert call.startswith("--user --unit=wow-recorder --collect -q ")
-    assert call.endswith(f"{sys.executable} -m clipdesk watch")
-    for name in ("WAYLAND_DISPLAY", "PATH", "CLIPDESK_DIR", "CLIPDESK_PORT", "GSR_MONITOR"):
+    assert call.startswith("--user --unit=pepite-recorder --collect -q ")
+    assert call.endswith(f"{sys.executable} -m pepite watch")
+    for name in ("WAYLAND_DISPLAY", "PATH", "PEPITE_DIR", "PEPITE_PORT", "GSR_MONITOR"):
         assert f"-E {name} " in call, name
 
     (fakes.calls / "systemd-run").unlink()
-    monkeypatch.setenv("CLIPDESK_HOST", "some-other-machine")
+    monkeypatch.setenv("PEPITE_HOST", "some-other-machine")
     desk.run([*CLI, "autostart"])
     assert not (fakes.calls / "systemd-run").exists()
 
 
 def test_unknown_command_prints_usage(desk):
     r = subprocess.run([*CLI, "nope"], capture_output=True, text=True, env=desk.env())
-    assert r.returncode == 1 and r.stderr.startswith("usage: clipdesk <command>")
+    assert r.returncode == 1 and r.stderr.startswith("usage: pepite <command>")
+
+
+def test_settings_from_before_the_rename_still_count():
+    assert Config.from_env({"CLIPDESK_DIR": "/old"}).sessions == Path("/old")
+    assert Config.from_env({"CLIPDESK_DIR": "/old", "PEPITE_DIR": "/new"}).sessions == Path("/new")

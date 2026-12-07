@@ -12,16 +12,16 @@ from pathlib import Path
 
 import pytest
 
-from clipdesk.config import Config
-from clipdesk.games import GAMES
-from clipdesk.games.cs2.collect import Listener, setup
-from clipdesk.recorder import Recorder
-from clipdesk.store import HlsSession, Store
+from pepite.config import Config
+from pepite.games import GAMES
+from pepite.games.cs2.collect import Listener, setup
+from pepite.recorder import Recorder
+from pepite.store import HlsSession, Store
 from conftest import STANDIN_GSR, Desk, free_port, make_session, make_steam_cs2, needs_ffmpeg
 from standin_cs2 import LOCAL_ID, MATE_ID, GsiClient, scripted_match, snapshot, two_maps_match
 from test_recorder import FAKE_GSR, wait_for
 
-CLI = [sys.executable, "-m", "clipdesk"]
+CLI = [sys.executable, "-m", "pepite"]
 TOKEN = "a" * 32
 
 
@@ -37,9 +37,9 @@ def _strip_at(events: list[dict]) -> list[dict]:
 
 
 def _setup_env(home: Path, port: int, **extra: str) -> dict[str, str]:
-    env = {k: v for k, v in os.environ.items() if not k.startswith("CLIPDESK_")}
+    env = {k: v for k, v in os.environ.items() if not k.startswith("PEPITE_")}
     env["HOME"] = str(home)
-    env["CLIPDESK_CS2_PORT"] = str(port)
+    env["PEPITE_CS2_PORT"] = str(port)
     env.update(extra)
     return env
 
@@ -340,11 +340,11 @@ def test_collector_frees_port_on_session_end_and_rebinds(tmp_path, fakes):
     port = free_port()
     root = tmp_path / "sessions"
     cfg = Config.from_env({
-        "HOME": str(home), "CLIPDESK_DIR": str(root), "GSR_MONITOR": "HDMI-1",
-        "CLIPDESK_CS2_PORT": str(port), "CLIPDESK_CS2_PROC": "standin-cs2-proc",
+        "HOME": str(home), "PEPITE_DIR": str(root), "GSR_MONITOR": "HDMI-1",
+        "PEPITE_CS2_PORT": str(port), "PEPITE_CS2_PROC": "standin-cs2-proc",
     })
     setup(cfg)
-    token = (home / ".config/clipdesk/cs2.token").read_text(encoding="utf-8").strip()
+    token = (home / ".config/pepite/cs2.token").read_text(encoding="utf-8").strip()
 
     playing = [True]
     rec = Recorder(cfg, Store(root), running=lambda p: playing[0] and p == "standin-cs2-proc")
@@ -396,7 +396,7 @@ def test_setup_writes_cfg_into_fake_steam_library_idempotently_and_fails_cleanly
     assert not first_bytes.startswith(b"\xef\xbb\xbf")
     text = first_bytes.decode("utf-8")
     assert f'"http://127.0.0.1:{port}"' in text
-    token_path = home / ".config/clipdesk/cs2.token"
+    token_path = home / ".config/pepite/cs2.token"
     token = token_path.read_text(encoding="utf-8").strip()
     assert token and f'"{token}"' in text
     assert stat.S_IMODE(cfg_path.stat().st_mode) == 0o600
@@ -417,20 +417,20 @@ def test_setup_writes_cfg_into_fake_steam_library_idempotently_and_fails_cleanly
     empty_home = tmp_path / "empty-home"
     empty_home.mkdir()
     r_miss = subprocess.run([*CLI, "setup", "cs2"], env=_setup_env(empty_home, port), capture_output=True, text=True)
-    assert r_miss.returncode != 0 and "CLIPDESK_CS2" in r_miss.stderr
+    assert r_miss.returncode != 0 and "PEPITE_CS2" in r_miss.stderr
     assert list(empty_home.iterdir()) == []
 
     r_bad = subprocess.run(
         [*CLI, "setup", "cs2"],
-        env=_setup_env(home, port, CLIPDESK_CS2=str(tmp_path / "nope")),
+        env=_setup_env(home, port, PEPITE_CS2=str(tmp_path / "nope")),
         capture_output=True, text=True,
     )
-    assert r_bad.returncode != 0 and "CLIPDESK_CS2" in r_bad.stderr
+    assert r_bad.returncode != 0 and "PEPITE_CS2" in r_bad.stderr
 
 
 def test_unset_cs2_port_does_not_prevent_serving_existing_sessions(desk, monkeypatch):
     session = make_session(desk.root)
-    monkeypatch.setenv("CLIPDESK_CS2_PORT", "")
+    monkeypatch.setenv("PEPITE_CS2_PORT", "")
     assert desk.get(f"/api/timeline?name={session.name}&part=0").status == 200
 
 
@@ -446,11 +446,11 @@ def test_live_window_with_standin_gsr_shows_kill_in_timeline(tmp_path, monkeypat
     desk = Desk(tmp_path)
     port = free_port()
     cfg = Config.from_env({
-        "HOME": str(home), "CLIPDESK_DIR": str(desk.root), "GSR_MONITOR": "HDMI-1",
-        "CLIPDESK_CS2_PORT": str(port), "CLIPDESK_CS2_PROC": "standin-live-cs2",
+        "HOME": str(home), "PEPITE_DIR": str(desk.root), "GSR_MONITOR": "HDMI-1",
+        "PEPITE_CS2_PORT": str(port), "PEPITE_CS2_PROC": "standin-live-cs2",
     })
     setup(cfg)
-    token = (home / ".config/clipdesk/cs2.token").read_text(encoding="utf-8").strip()
+    token = (home / ".config/pepite/cs2.token").read_text(encoding="utf-8").strip()
 
     store = Store(desk.root)
     rec = Recorder(cfg, store, running=lambda p: p == "standin-live-cs2")
@@ -485,8 +485,8 @@ def test_wow_session_starts_no_collector(tmp_path, fakes):
     port = free_port()
     root = tmp_path / "sessions"
     cfg = Config.from_env({
-        "HOME": str(home), "CLIPDESK_DIR": str(root), "GSR_MONITOR": "HDMI-1",
-        "CLIPDESK_PROC": "standin-wow-proc", "CLIPDESK_CS2_PORT": str(port),
+        "HOME": str(home), "PEPITE_DIR": str(root), "GSR_MONITOR": "HDMI-1",
+        "PEPITE_PROC": "standin-wow-proc", "PEPITE_CS2_PORT": str(port),
     })
     setup(cfg)
     rec = Recorder(cfg, Store(root), running=lambda p: p == "standin-wow-proc")

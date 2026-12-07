@@ -1,4 +1,4 @@
-"""The clip desk over HTTP, on 127.0.0.1 only: the page, its API, and the footage it plays.
+"""Pépite over HTTP, on 127.0.0.1 only: the page, its API, and the footage it plays.
 
 Every route is a line in ROUTES. Names in URLs are checked by the route's pattern, never unquoted, so a
 request can only reach session files, thumbnails, clips and the page's own files.
