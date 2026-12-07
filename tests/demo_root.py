@@ -33,7 +33,7 @@ def main() -> None:
     legacy_start = START + 3600
     raid_start = START + 7200
     cs2_start = START + 10800
-    with TemporaryDirectory(prefix="clipdesk-media-") as tmp:
+    with TemporaryDirectory(prefix="pepite-media-") as tmp:
         media = Path(tmp)
         make_hls(media / "hls", 60)
         wow = use_media(media, desk.root, game="wow")

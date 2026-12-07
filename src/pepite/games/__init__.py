@@ -1,4 +1,4 @@
-"""The games clipdesk records, and what each one puts on the timeline.
+"""The games pepite records, and what each one puts on the timeline.
 
 A game is one entry in GAMES, made in its own folder: how to spot it and record its sound, a builder for its
 timeline, and two tables the page draws that timeline from. Game-specific timeline behaviour and presentation

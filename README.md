@@ -1,4 +1,4 @@
-# Clip desk
+# Pépite
 
 Steam-style background recording for World of Warcraft and Counter-Strike 2 on Linux (Hyprland), plus
 a small web page to scrub through your sessions and export trimmed clips.
@@ -6,9 +6,9 @@ a small web page to scrub through your sessions and export trimmed clips.
 - While a supported game runs, `gpu-screen-recorder` records the screen and the game's sound into 6 s HLS pieces.
   Nothing to start or stop; a crash loses at most the last few seconds.
 - The oldest sessions are deleted once the folder passes a size cap (120 GB by default).
-- **Alt+F10** opens the clip desk on the last 30 s. **Alt+F12** tags the moment right after a play.
+- **Alt+F10** opens Pépite on the last 30 s. **Alt+F12** tags the moment right after a play.
   **Alt+F11** starts a new part of a long session.
-- The clip desk draws the game's lanes under the timeline. Exported clips get a `.json` beside them with
+- Pépite draws the game's lanes under the timeline. Exported clips get a `.json` beside them with
   the moments inside the clip.
 - Python with no dependencies, and a page with no build step. Listens on 127.0.0.1 only.
 
@@ -25,22 +25,22 @@ yay -S gpu-screen-recorder      # AUR
 ## Install
 
 ```bash
-uv tool install git+https://github.com/Binoui/clipdesk
+uv tool install git+https://github.com/Binoui/pepite
 mkdir -p ~/Videos/wow-sessions
 ```
 
-That puts a `clipdesk` command in `~/.local/bin`. Add to `~/.config/hypr/hyprland.conf`
+That puts a `pepite` command in `~/.local/bin`. Add to `~/.config/hypr/hyprland.conf`
 (on Omarchy, `bindings.conf` and `autostart.conf` work too):
 
 ```ini
-env = CLIPDESK_DIR,/home/YOU/Videos/wow-sessions
-env = CLIPDESK_WOW,/path/to/World of Warcraft
+env = PEPITE_DIR,/home/YOU/Videos/wow-sessions
+env = PEPITE_WOW,/path/to/World of Warcraft
 
-exec-once = ~/.local/bin/clipdesk autostart
+exec-once = ~/.local/bin/pepite autostart
 
-bind = ALT, F10, exec, ~/.local/bin/clipdesk open
-bind = ALT, F11, exec, ~/.local/bin/clipdesk split
-bind = ALT, F12, exec, ~/.local/bin/clipdesk tag
+bind = ALT, F10, exec, ~/.local/bin/pepite open
+bind = ALT, F11, exec, ~/.local/bin/pepite split
+bind = ALT, F12, exec, ~/.local/bin/pepite tag
 ```
 
 Reload Hyprland (or log out and back in), start WoW, and turn on combat logging in game (`/combatlog`)
@@ -50,55 +50,60 @@ if you want the timeline lanes.
 
 - **World of Warcraft** reads the game's combat log for zones, bosses, groups, actions, kills, and deaths.
 - **Counter-Strike 2** collects maps, rounds, kills, deaths, and bomb events while you record.
-  Run `clipdesk setup cs2` once. The command prints the path to the config it installs.
+  Run `pepite setup cs2` once. The command prints the path to the config it installs.
   Restart the game to load the config. If setup cannot find CS2 through Steam, set
-  `CLIPDESK_CS2` to the `Counter-Strike Global Offensive` folder and run setup again.
-  To use a custom `CLIPDESK_CS2_PORT`, set the same value for setup and the recorder.
+  `PEPITE_CS2` to the `Counter-Strike Global Offensive` folder and run setup again.
+  To use a custom `PEPITE_CS2_PORT`, set the same value for setup and the recorder.
 
 ## Update
 
 ```bash
-uv tool install --reinstall git+https://github.com/Binoui/clipdesk
-systemctl --user stop clipdesk wow-recorder   # they come back on the next Alt+F10 or login
+uv tool install --reinstall git+https://github.com/Binoui/pepite
+systemctl --user stop pepite pepite-recorder   # they come back on the next Alt+F10 or login
 ```
 
+Coming from **clipdesk** (the name before 0.2): install as above, then change `clipdesk` to `pepite` in your
+Hyprland lines and `CLIPDESK_` to `PEPITE_` in your settings. Until you do, the old command and the old
+settings still work, and the first `pepite` command stops the old `clipdesk` and `wow-recorder` services.
+Your sessions and clips stay where they are (`~/Videos/clipdesk` is still used if it exists).
+
 Coming from the version that was a git clone with `recorder.sh`: install as above, change the four
-Hyprland lines from `.../recorder.sh <command>` to `~/.local/bin/clipdesk <command>`, stop the two
+Hyprland lines from `.../recorder.sh <command>` to `~/.local/bin/pepite <command>`, stop the two
 services once, and delete the clone. Until the lines are changed, the clone's `recorder.sh` passes them on
 to the new command. Your sessions and clips stay as they are.
 
 ## Settings
 
-All optional, set as environment variables (the `env =` lines above). Every `CLIPDESK_*` and `GSR_*`
+All optional, set as environment variables (the `env =` lines above). Every `PEPITE_*` and `GSR_*`
 variable is passed on to both background services.
 
 | Variable | Default | What |
 | --- | --- | --- |
-| `CLIPDESK_DIR` | `/mnt/storage/wow-sessions` | where sessions are recorded, **set this** |
-| `CLIPDESK_INBOX` | `~/Videos/clipdesk` | where exported clips go |
-| `CLIPDESK_WOW` | a Steam/Proton prefix path | your WoW install folder, for the combat logs (**set this**) |
-| `CLIPDESK_CAP_GB` | `120` | delete the oldest sessions past this size |
-| `CLIPDESK_PROC` | `Wow.exe` | WoW process name that starts a recording |
-| `CLIPDESK_AUDIO` | `World of Warcraft` | PipeWire application whose sound is recorded for WoW |
-| `CLIPDESK_CS2` | found through Steam | your Counter-Strike 2 install folder, for `clipdesk setup cs2` |
-| `CLIPDESK_CS2_PORT` | `8766` | loopback port for CS2 Game State Integration POSTs |
-| `CLIPDESK_CS2_PROC` | `cs2` | CS2 process name that starts a recording |
-| `CLIPDESK_PORT` | `8765` | clip desk port |
-| `CLIPDESK_HOST` | (any) | only autostart on the machine with this hostname |
+| `PEPITE_DIR` | `/mnt/storage/wow-sessions` | where sessions are recorded, **set this** |
+| `PEPITE_INBOX` | `~/Videos/pepite` | where exported clips go |
+| `PEPITE_WOW` | a Steam/Proton prefix path | your WoW install folder, for the combat logs (**set this**) |
+| `PEPITE_CAP_GB` | `120` | delete the oldest sessions past this size |
+| `PEPITE_PROC` | `Wow.exe` | WoW process name that starts a recording |
+| `PEPITE_AUDIO` | `World of Warcraft` | PipeWire application whose sound is recorded for WoW |
+| `PEPITE_CS2` | found through Steam | your Counter-Strike 2 install folder, for `pepite setup cs2` |
+| `PEPITE_CS2_PORT` | `8766` | loopback port for CS2 Game State Integration POSTs |
+| `PEPITE_CS2_PROC` | `cs2` | CS2 process name that starts a recording |
+| `PEPITE_PORT` | `8765` | Pépite port |
+| `PEPITE_HOST` | (any) | only autostart on the machine with this hostname |
 | `GSR_MONITOR` | DP-3 if present, else the focused one | monitor to record (`hyprctl monitors`) |
 
 If your WoW clips are silent, check the application's name with `gpu-screen-recorder --list-application-audio`
-and set `CLIPDESK_AUDIO` to it. Counter-Strike 2 records the PipeWire application `Counter-Strike 2`, a name
+and set `PEPITE_AUDIO` to it. Counter-Strike 2 records the PipeWire application `Counter-Strike 2`, a name
 not yet checked in a real match.
 
-Logs: `journalctl --user -u wow-recorder -u clipdesk -f`.
+Logs: `journalctl --user -u pepite-recorder -u pepite -f`.
 
 ## Working on it
 
 ```bash
-git clone https://github.com/Binoui/clipdesk && cd clipdesk
+git clone https://github.com/Binoui/pepite && cd pepite
 uv run pytest                   # needs ffmpeg for the export tests
-uv tool install --editable .    # the clipdesk command then runs this checkout
+uv tool install --editable .    # the pepite command then runs this checkout
 ```
 
 The tests build throwaway sessions and game logs, start a real server on them and check what the
@@ -106,8 +111,8 @@ page gets, so they hold whatever the code behind the API looks like. The recorde
 stand-in for `gpu-screen-recorder`.
 
 ```
-src/clipdesk/
-  cli.py            the clipdesk command: hotkeys, autostart, the two services
+src/pepite/
+  cli.py            the pepite command: hotkeys, autostart, the two services
   config.py         every setting, read once from the environment
   store.py          the sessions folder: pieces, parts, splits, tags, pruning (its layout is at the top)
   clock.py          the time bases: wall clock, session, part, clip
@@ -142,7 +147,7 @@ Rules that keep it small:
 
 ### Adding a game
 
-A game is a folder under `src/clipdesk/games/` and one entry in `GAMES`. The entry holds the process names
+A game is a folder under `src/pepite/games/` and one entry in `GAMES`. The entry holds the process names
 and sound to record, a timeline builder, and two tables: the lanes, in draw order, and the kinds of spans and
 moments, with the words, colours and mark shapes the page draws. `games/wow/__init__.py` is the example and
 the docstring of `games/__init__.py` is the contract. A builder can read a game log or take the session's

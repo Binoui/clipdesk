@@ -11,13 +11,14 @@ import { s, clockAt, emit, on, pieceAt, savedClips, thumbUrl } from './state.js'
 const BLANK = 'data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==';
 
 const picksByGame = new Map();
-const pickKey = id => id === 'wow' ? 'clipdesk.kinds' : 'clipdesk.kinds.' + id;
+// 'clipdesk' is the name before the rename, read so earlier picks survive it
+const pickKey = (id, name = 'pepite') => id === 'wow' ? name + '.kinds' : name + '.kinds.' + id;
 
 function picks() {
   const { id, picked } = s.game;
   if (!picksByGame.has(id)) {
     let saved;
-    try { saved = JSON.parse(localStorage.getItem(pickKey(id))); } catch (e) {}
+    try { saved = JSON.parse(localStorage.getItem(pickKey(id)) || localStorage.getItem(pickKey(id, 'clipdesk'))); } catch (e) {}
     picksByGame.set(id, Array.isArray(saved) ? saved : picked);
   }
   return picksByGame.get(id);

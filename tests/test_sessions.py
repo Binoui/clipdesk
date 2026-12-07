@@ -89,8 +89,8 @@ def test_games_lists_each_game_and_its_tables(desk):
 def test_state_skips_unlabeled_places(desk, monkeypatch):
     make_session(desk.root, game="synthetic")
     serve = """
-from clipdesk.cli import main
-from clipdesk.games import GAMES, Game, Places, SpanKind, Spans
+from pepite.cli import main
+from pepite.games import GAMES, Game, Places, SpanKind, Spans
 
 class Timeline:
     def build(self, t0, dur):

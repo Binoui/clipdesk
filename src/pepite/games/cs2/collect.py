@@ -1,6 +1,6 @@
 """Counter-Strike 2 Game State Integration collector and one-time setup.
 
-The collector listens on 127.0.0.1 at CLIPDESK_CS2_PORT while a CS2 session records, validates
+The collector listens on 127.0.0.1 at PEPITE_CS2_PORT while a CS2 session records, validates
 each POST at the HTTP boundary, translates GSI snapshots and deltas into events.jsonl lines per
 the contract in games/cs2/__init__.py, and appends them through the session's writer.
 """
@@ -34,10 +34,10 @@ MAX_MOMENTS_PER_POST = 1024
 REQUEST_TIMEOUT = 2.0
 POLL_INTERVAL = 0.05
 
-_CFG_NAME = "gamestate_integration_clipdesk.cfg"
+_CFG_NAME = "gamestate_integration_pepite.cfg"
 _CS2_FOLDER = "Counter-Strike Global Offensive"
 _CFG_REL = Path("game/csgo/cfg")
-_TOKEN_REL = Path(".config/clipdesk/cs2.token")
+_TOKEN_REL = Path(".config/pepite/cs2.token")
 _STEAM_ROOTS = (".local/share/Steam", ".steam/steam", ".var/app/com.valvesoftware.Steam/.local/share/Steam")
 _TOKEN_RE = re.compile(r"[0-9A-Za-z_-]{16,128}")
 _VDF_TOKEN = re.compile(r'"((?:[^"\\]|\\.)*)"|//[^\n]*|([{}])|([^\s"{}]+)')
@@ -463,7 +463,7 @@ def read_token(cfg: Config) -> str | None:
 def _port(cfg: Config) -> int:
     port = cfg.cs2_port
     if port is None or not 1 <= port <= 65535:
-        raise ValueError("CLIPDESK_CS2_PORT must be a port number from 1 to 65535")
+        raise ValueError("PEPITE_CS2_PORT must be a port number from 1 to 65535")
     return port
 
 
@@ -471,7 +471,7 @@ def collect(cfg: Config, emit: Emit) -> Listener:
     """Start the CS2 GSI collector for one recording session."""
     token = read_token(cfg)
     if not token:
-        raise FileNotFoundError(f"no CS2 auth token at {_token_path(cfg)}; run 'clipdesk setup cs2'")
+        raise FileNotFoundError(f"no CS2 auth token at {_token_path(cfg)}; run 'pepite setup cs2'")
     return Listener(_port(cfg), token, emit)
 
 
@@ -549,12 +549,12 @@ def _cfg_path(cfg: Config) -> Path:
         cfg_dir = cfg.cs2 / _CFG_REL
         if cfg_dir.is_dir():
             return cfg_dir / _CFG_NAME
-        raise FileNotFoundError(f"no game/csgo/cfg in CLIPDESK_CS2={cfg.cs2}")
+        raise FileNotFoundError(f"no game/csgo/cfg in PEPITE_CS2={cfg.cs2}")
     for lib in _library_roots(cfg.home):
         cfg_dir = lib / "steamapps/common" / _CS2_FOLDER / _CFG_REL
         if cfg_dir.is_dir():
             return cfg_dir / _CFG_NAME
-    raise FileNotFoundError("Counter-Strike 2 not found in Steam libraries; set CLIPDESK_CS2 to its folder")
+    raise FileNotFoundError("Counter-Strike 2 not found in Steam libraries; set PEPITE_CS2 to its folder")
 
 
 def _cfg_token(path: Path) -> str | None:
@@ -562,7 +562,7 @@ def _cfg_token(path: Path) -> str | None:
         doc = _parse_vdf(path.read_text(encoding="utf-8-sig"))
     except (OSError, UnicodeError, ValueError):
         return None
-    root = doc.get("clipdesk")
+    root = doc.get("pepite")
     if not isinstance(root, dict):
         return None
     auth = root.get("auth")
@@ -573,7 +573,7 @@ def _cfg_token(path: Path) -> str | None:
 def _render_cfg(port: int, token: str) -> bytes:
     data = "".join(f'\t\t"{name}"\t"1"\n' for name in COMPONENTS)
     text = (
-        '"clipdesk"\n'
+        '"pepite"\n'
         '{\n'
         f'\t"uri"\t"http://127.0.0.1:{port}"\n'
         '\t"timeout"\t"5.0"\n'

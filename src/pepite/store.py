@@ -1,4 +1,4 @@
-"""The sessions folder: what the recorder writes and the clip desk reads.
+"""The sessions folder: what the recorder writes and Pépite reads.
 
 <root>/
   .live                     the name of the session being recorded, while there is one

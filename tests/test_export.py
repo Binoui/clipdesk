@@ -133,7 +133,7 @@ def test_retag_adds_moments_to_clips_exported_without_them(desk, media):
 
 
 def test_write_leaves_existing_sidecar_whole_on_encode_error(tmp_path):
-    from clipdesk import export
+    from pepite import export
 
     clip = tmp_path / "2026-11-20_keep-1.mp4"
     sidecar = clip.with_suffix(".json")

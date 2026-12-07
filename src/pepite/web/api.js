@@ -1,11 +1,11 @@
-// The server's API (src/clipdesk/server.py). Every time it gives or takes is in seconds into the part.
+// The server's API (src/pepite/server.py). Every time it gives or takes is in seconds into the part.
 
 async function call(path, body) {
   let r, j;
   try { r = await fetch(path, body ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : {}); }
-  catch (e) { throw new Error('The clip desk server is not answering.'); }
+  catch (e) { throw new Error('Pépite server is not answering.'); }
   try { j = await r.json(); }
-  catch (e) { throw new Error(r.status === 404 ? 'That recording is not there any more.' : `The clip desk server answered ${r.status}.`); }
+  catch (e) { throw new Error(r.status === 404 ? 'That recording is not there any more.' : `Pépite server answered ${r.status}.`); }
   if (j.error) throw new Error(j.error);
   return j;
 }

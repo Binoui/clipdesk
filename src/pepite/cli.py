@@ -1,4 +1,4 @@
-"""The `clipdesk` command: what the hotkeys and the autostart line run, and the two background services."""
+"""The `pepite` command: what the hotkeys and the autostart line run, and the two background services."""
 
 import json
 import os
@@ -11,19 +11,20 @@ from pathlib import Path
 
 from .config import Config
 
-USAGE = """usage: clipdesk <command>
-  autostart   start the recorder and the clip desk in the background (only on $CLIPDESK_HOST, if set)
-  open        start both if they aren't running, then open the clip desk (Alt+F10)
+USAGE = """usage: pepite <command>
+  autostart   start the recorder and Pépite in the background (only on $PEPITE_HOST, if set)
+  open        start both if they aren't running, then open Pépite (Alt+F10)
   tag         tag this moment of the live session, right after a play worth clipping (Alt+F12)
   split       start a new part of the live session; no gap, it is only a mark (Alt+F11)
   retag       add the game's moments to clips that were exported without them
   setup cs2   install Counter-Strike 2's Game State Integration config
-  watch       the recorder itself (autostart runs it as the wow-recorder service)
-  serve       the clip desk's page (autostart runs it as the clipdesk service)"""
+  watch       the recorder itself (autostart runs it as the pepite-recorder service)
+  serve       Pépite's page (autostart runs it as the pepite service)"""
 
 # service -> the command it runs and what it needs from this session besides the settings
-SERVICES = {"wow-recorder": ("watch", ["WAYLAND_DISPLAY", "XDG_RUNTIME_DIR", "HYPRLAND_INSTANCE_SIGNATURE", "PATH"]),
-            "clipdesk": ("serve", ["PATH"])}
+SERVICES = {"pepite-recorder": ("watch", ["WAYLAND_DISPLAY", "XDG_RUNTIME_DIR", "HYPRLAND_INSTANCE_SIGNATURE", "PATH"]),
+            "pepite": ("serve", ["PATH"])}
+OLD_SERVICES = ["wow-recorder", "clipdesk"]  # shortcut: their names before the rename; drop once nobody runs them
 
 
 def ask(cfg: Config, path: str, post=False) -> dict:
@@ -36,14 +37,15 @@ def ask(cfg: Config, path: str, post=False) -> dict:
 
 
 def ensure(cfg: Config) -> None:
-    """Start the services that aren't running, with every CLIPDESK_* and GSR_* setting of this session, and
-    wait for the clip desk to answer."""
-    settings = [k for k in os.environ if k.startswith(("CLIPDESK_", "GSR_"))]
+    """Start the services that aren't running, with every PEPITE_* and GSR_* setting of this session, and
+    wait for Pépite to answer."""
+    settings = [k for k in os.environ if k.startswith(("PEPITE_", "CLIPDESK_", "GSR_"))]
+    subprocess.run(["systemctl", "--user", "stop", *OLD_SERVICES], stderr=subprocess.DEVNULL)
     for unit, (command, needs) in SERVICES.items():
         if subprocess.run(["systemctl", "--user", "is-active", "--quiet", unit]).returncode != 0:
             keep = [x for k in needs + settings if k in os.environ for x in ("-E", k)]
             subprocess.run(["systemd-run", "--user", f"--unit={unit}", "--collect", "-q", *keep,
-                            sys.executable, "-m", "clipdesk", command])
+                            sys.executable, "-m", "pepite", command])
     for _ in range(10):
         try:
             ask(cfg, "/api/state")
@@ -53,14 +55,14 @@ def ensure(cfg: Config) -> None:
 
 
 def hotkey(cfg: Config, path: str, said, icon: str, ms: int) -> None:
-    """Ask the clip desk to do something to the live session and say how it went in a notification."""
+    """Ask Pépite to do something to the live session and say how it went in a notification."""
     ensure(cfg)
     try:
         answer = ask(cfg, path, post=True)
         text = answer["error"] if "error" in answer else said(answer)
     except (OSError, ValueError, KeyError):
-        text = "clip desk not answering"
-    subprocess.Popen(["notify-send", "-a", "Clip desk", "-t", str(ms), "-i", icon, text])
+        text = "Pépite not answering"
+    subprocess.Popen(["notify-send", "-a", "Pépite", "-t", str(ms), "-i", icon, text])
 
 
 def here(cfg: Config) -> bool:

@@ -1,7 +1,7 @@
 """Records sessions for registered games, like Steam's background recording.
 
 While the game runs, gpu-screen-recorder writes a session folder: pieces of about 6 s and a playlist that
-grows (store.py has the layout). The clip desk plays that directly, live or finished, and a crash loses only
+grows (store.py has the layout). Pépite plays that directly, live or finished, and a crash loses only
 the last piece. The oldest sessions are deleted when the folder passes the cap.
 """
 

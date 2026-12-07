@@ -201,13 +201,13 @@ def two_maps_match(client: GsiClient, *, step_delay: float = 0.0) -> dict:
 
 
 def _read_default_token() -> str:
-    path = Path.home() / ".config/clipdesk/cs2.token"
+    path = Path.home() / ".config/pepite/cs2.token"
     return path.read_text(encoding="utf-8").strip()
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--port", type=int, default=int(os.environ.get("CLIPDESK_CS2_PORT", "8766")))
+    parser.add_argument("--port", type=int, default=int(os.environ.get("PEPITE_CS2_PORT", "8766")))
     parser.add_argument("--token", default=None)
     parser.add_argument("--step", type=float, default=0.2)
     parser.add_argument("--wait", type=float, default=10.0)
