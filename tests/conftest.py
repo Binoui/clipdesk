@@ -39,7 +39,8 @@ def folder_size(d: Path) -> int:
     return sum(f.stat().st_size for f in d.iterdir() if f.is_file())
 
 
-def make_session(root: Path, lengths=(6.0,) * 6, *, start=START, closed=True, splits=(), tags=(), skew=SKEW) -> Path:
+def make_session(root: Path, lengths=(6.0,) * 6, *, start=START, closed=True, splits=(), tags=(), skew=SKEW,
+                 game=None) -> Path:
     """A session folder with a playlist and placeholder pieces. tags are wall-clock times."""
     d = root / session_name(start)
     d.mkdir(parents=True)
@@ -59,6 +60,8 @@ def make_session(root: Path, lengths=(6.0,) * 6, *, start=START, closed=True, sp
         (d / "splits").write_text("".join(f"{s}\n" for s in splits))
     if tags:
         (d / "tags").write_text("".join(f"{t:.3f}\n" for t in tags))
+    if game is not None:
+        (d / "game").write_text(game + "\n")
     return d
 
 
@@ -202,24 +205,29 @@ def desk(tmp_path):
     d.stop()
 
 
+MEDIA_COMMAND = ["ffmpeg", "-hide_banner", "-loglevel", "error", "-y",
+                 "-f", "lavfi", "-i", "testsrc2=size=320x180:rate=30", "-f", "lavfi", "-i", "sine=frequency=440",
+                 "-c:v", "libx264", "-preset", "ultrafast", "-g", "30", "-keyint_min", "30", "-sc_threshold", "0",
+                 "-pix_fmt", "yuv420p", "-c:a", "aac"]
+
+
+def make_hls(out: Path, seconds: int) -> None:
+    out.mkdir()
+    subprocess.run([*MEDIA_COMMAND, "-t", str(seconds), "-f", "hls", "-hls_time", "6", "-hls_list_size", "0",
+                    "-hls_playlist_type", "event", "-hls_segment_type", "fmp4", "-hls_fmp4_init_filename", "init.mp4",
+                    "-hls_segment_filename", str(out / "seg%05d.m4s"), str(out / "index.m3u8")], check=True)
+
+
 @pytest.fixture(scope="session")
 def media(tmp_path_factory) -> Path:
     """Real footage, made once: an HLS session folder (four 6 s pieces, a keyframe every second) and a 20 s mp4."""
     out = tmp_path_factory.mktemp("media")
-    hls = out / "hls"
-    hls.mkdir()
-    src = ["-f", "lavfi", "-i", "testsrc2=size=320x180:rate=30", "-f", "lavfi", "-i", "sine=frequency=440"]
-    enc = ["-c:v", "libx264", "-preset", "ultrafast", "-g", "30", "-keyint_min", "30", "-sc_threshold", "0",
-           "-pix_fmt", "yuv420p", "-c:a", "aac"]
-    quiet = ["ffmpeg", "-hide_banner", "-loglevel", "error", "-y"]
-    subprocess.run([*quiet, *src, "-t", "24", *enc, "-f", "hls", "-hls_time", "6", "-hls_list_size", "0",
-                    "-hls_playlist_type", "event", "-hls_segment_type", "fmp4", "-hls_fmp4_init_filename", "init.mp4",
-                    "-hls_segment_filename", str(hls / "seg%05d.m4s"), str(hls / "index.m3u8")], check=True)
-    subprocess.run([*quiet, *src, "-t", "20", *enc, str(out / "old.mp4")], check=True)
+    make_hls(out / "hls", 24)
+    subprocess.run([*MEDIA_COMMAND, "-t", "20", str(out / "old.mp4")], check=True)
     return out
 
 
-def use_media(media: Path, root: Path, *, start=START, splits=()) -> Path:
+def use_media(media: Path, root: Path, *, start=START, splits=(), game=None) -> Path:
     """Copy the real HLS session into root as the session that started at `start`."""
     d = root / session_name(start)
     shutil.copytree(media / "hls", d)
@@ -228,4 +236,6 @@ def use_media(media: Path, root: Path, *, start=START, splits=()) -> Path:
     os.utime(first, (start + SKEW + length, start + SKEW + length))
     if splits:
         (d / "splits").write_text("".join(f"{s}\n" for s in splits))
+    if game is not None:
+        (d / "game").write_text(game + "\n")
     return d

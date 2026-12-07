@@ -5,7 +5,7 @@ from dataclasses import asdict
 
 from . import export, store
 from .config import Config
-from .games import wow
+from .games import GAMES
 from .store import Part, Session
 from .timeline import Timelines
 
@@ -21,16 +21,24 @@ class Desk:
         self.cfg = cfg
         self.store = store.Store(cfg.sessions)
         self.inbox = export.Inbox(cfg.inbox)
-        self.timelines = Timelines(wow.CombatLogs(cfg.wow))
+        self.timelines = {game_id: Timelines(game.timeline(cfg)) for game_id, game in GAMES.items()}
+        self.empty_timeline = Timelines()
+
+    def _timeline_for(self, game_id: str) -> Timelines:
+        return self.timelines.get(game_id, self.empty_timeline)
 
     def _session(self, s: Session) -> dict:
+        game_id = s.game
+        game = GAMES.get(game_id)
+        timeline = self._timeline_for(game_id)
         parts, tags = s.parts(), s.tags()
         out = []
         for i, p in enumerate(parts):
             end = parts[i + 1].offset if i + 1 < len(parts) else float("inf")
             out.append({**_part(p), "tags": sum(p.offset <= t < end for t in tags),
-                        "summary": self.timelines.summary(s, p)})
+                        "summary": timeline.summary(s, p)})
         return {"name": s.name, "kind": s.kind, "live": s.live, "size": s.size(),
+                "game": {"id": game_id, "title": game.title if game else game_id},
                 "duration": sum(p.duration for p in parts), "parts": out, "tags": len(tags)}
 
     def state(self) -> dict:
@@ -56,7 +64,7 @@ class Desk:
 
     def timeline(self, name: str, index: int) -> dict:
         s = self.store.get(name)
-        return self.timelines.of_part(s, s.part(index))
+        return self._timeline_for(s.game).of_part(s, s.part(index))
 
     def split(self) -> dict:
         s = self.store.live()
@@ -75,7 +83,7 @@ class Desk:
 
     def export(self, name: str, index: int, start: float, end: float, label: str, note: str) -> dict:
         s = self.store.get(name)
-        return export.export(self.inbox, self.timelines, s, s.part(index), start, end, label, note)
+        return export.export(self.inbox, self._timeline_for(s.game), s, s.part(index), start, end, label, note)
 
     def retag(self) -> None:
-        export.retag(self.inbox, self.store, self.timelines)
+        export.retag(self.inbox, self.store, self.timelines.get)
