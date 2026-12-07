@@ -7,6 +7,7 @@ import json
 import os
 import shutil
 import socket
+import stat
 import subprocess
 import sys
 import time
@@ -19,8 +20,37 @@ from pathlib import Path
 import pytest
 
 REPO = Path(__file__).resolve().parent.parent
+STANDIN_GSR = Path(__file__).resolve().parent / "standin_gsr.py"
 SERVE = [sys.executable, "-m", "clipdesk", "serve"]
 RETAG = [sys.executable, "-m", "clipdesk", "retag"]
+
+
+def free_port() -> int:
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return int(s.getsockname()[1])
+
+
+def make_steam_cs2(home: Path, *, library: Path | None = None, legacy: bool = False) -> tuple[Path, Path]:
+    """Create a fake Steam library under home with CS2's game/csgo/cfg directory."""
+    steam = home / ".local/share/Steam"
+    lib = steam if library is None else library
+    cs2 = lib / "steamapps/common/Counter-Strike Global Offensive"
+    cfg_dir = cs2 / "game/csgo/cfg"
+    cfg_dir.mkdir(parents=True, exist_ok=True)
+    vdf = steam / "steamapps/libraryfolders.vdf"
+    vdf.parent.mkdir(parents=True, exist_ok=True)
+    if legacy:
+        vdf.write_text(f'"LibraryFolders"\n{{\n\t"1"\t"{lib}"\n}}\n', encoding="utf-8")
+    else:
+        vdf.write_text(
+            '"libraryfolders"\n{\n\t"0"\n\t{\n'
+            f'\t\t"path"\t\t"{lib}"\n'
+            '\t\t"apps"\n\t\t{\n\t\t\t"730"\t\t"38000000000"\n\t\t}\n'
+            '\t}\n}\n',
+            encoding="utf-8",
+        )
+    return cs2, cfg_dir / "gamestate_integration_clipdesk.cfg"
 
 START = datetime(2026, 11, 20, 20, 0, 0).timestamp()  # when the test session's folder was named
 SKEW = 0.4  # the first frame comes this long after the folder is named
@@ -170,9 +200,7 @@ class Desk:
         self.logs.mkdir(parents=True)
         self.cap_gb = "120"
         self.proc = None
-        with socket.socket() as s:
-            s.bind(("127.0.0.1", 0))
-            self.port = s.getsockname()[1]
+        self.port = free_port()
 
     def env(self) -> dict:
         return {**os.environ, "CLIPDESK_DIR": str(self.root), "CLIPDESK_INBOX": str(self.inbox),
@@ -212,6 +240,24 @@ class Desk:
 
     def run(self, cmd: list[str]) -> str:
         return subprocess.run(cmd, env=self.env(), cwd=self.root, capture_output=True, text=True, check=True).stdout
+
+
+@pytest.fixture
+def fakes(tmp_path, monkeypatch):
+    """A folder at the front of PATH for stand-in programs; each call is written to <calls>/<program>."""
+    bin_dir, calls = tmp_path / "bin", tmp_path / "calls"
+    bin_dir.mkdir()
+    calls.mkdir()
+    monkeypatch.setenv("PATH", f"{bin_dir}:{os.environ['PATH']}")
+    monkeypatch.setenv("CALLS", str(calls))
+
+    def add(name: str, script: str) -> None:
+        f = bin_dir / name
+        f.write_text(script)
+        f.chmod(f.stat().st_mode | stat.S_IEXEC)
+
+    add.calls = calls
+    return add
 
 
 @pytest.fixture

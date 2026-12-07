@@ -49,8 +49,11 @@ if you want the timeline lanes.
 ## Games
 
 - **World of Warcraft** reads the game's combat log for zones, bosses, groups, actions, kills, and deaths.
-- **Counter-Strike 2** reads `events.jsonl` in the session folder for maps, rounds, kills, deaths, and bomb
-  events. The CS2 collector is a follow-up. Without an events file, the recording plays with no game lanes.
+- **Counter-Strike 2** collects maps, rounds, kills, deaths, and bomb events while you record.
+  Run `clipdesk setup cs2` once. The command prints the path to the config it installs.
+  Restart the game to load the config. If setup cannot find CS2 through Steam, set
+  `CLIPDESK_CS2` to the `Counter-Strike Global Offensive` folder and run setup again.
+  To use a custom `CLIPDESK_CS2_PORT`, set the same value for setup and the recorder.
 
 ## Update
 
@@ -77,6 +80,9 @@ variable is passed on to both background services.
 | `CLIPDESK_CAP_GB` | `120` | delete the oldest sessions past this size |
 | `CLIPDESK_PROC` | `Wow.exe` | WoW process name that starts a recording |
 | `CLIPDESK_AUDIO` | `World of Warcraft` | PipeWire application whose sound is recorded for WoW |
+| `CLIPDESK_CS2` | found through Steam | your Counter-Strike 2 install folder, for `clipdesk setup cs2` |
+| `CLIPDESK_CS2_PORT` | `8766` | loopback port for CS2 Game State Integration POSTs |
+| `CLIPDESK_CS2_PROC` | `cs2` | CS2 process name that starts a recording |
 | `CLIPDESK_PORT` | `8765` | clip desk port |
 | `CLIPDESK_HOST` | (any) | only autostart on the machine with this hostname |
 | `GSR_MONITOR` | DP-3 if present, else the focused one | monitor to record (`hyprctl monitors`) |
@@ -114,7 +120,8 @@ src/clipdesk/
   games/            the game registry, and what a game declares (its docstring is the contract)
   games/wow/        WoW's tables in __init__.py; its combat log: parse.py reads a file as it grows,
                     timeline.py builds the lanes
-  games/cs2/        CS2's tables and events.jsonl contract in __init__.py; timeline.py builds the lanes
+  games/cs2/        CS2's tables and events.jsonl contract in __init__.py
+                    timeline.py builds the lanes. collect.py handles GSI and setup.
   web/              the page: index.html, style.css and one module per part of it (main.js lists them)
 tests/
 
@@ -128,7 +135,7 @@ Rules that keep it small:
 - The API and the page only speak part seconds. Every conversion goes through `clock.py`.
 - A page module never calls another one to redraw. It changes `state.js` and says what changed.
 - Only `store.py` knows the session layout. It reads the session's `game` file and uses `wow` for older
-  sessions without one. `config.py` holds WoW's environment defaults.
+  sessions without one. `config.py` holds the game environment defaults.
 - Game-specific timeline behaviour and presentation live in `games/`. The page draws what each game declares.
 
 `web/hls.min.js` is [hls.js](https://github.com/video-dev/hls.js) (Apache-2.0).

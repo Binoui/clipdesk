@@ -23,7 +23,8 @@ Identity. The player block describes whoever the client is watching, which is no
 player while spectating or dead. Derive kills, deaths, and headshots only while player.steamid
 equals provider.steamid. When they differ, write nothing from player and take a fresh baseline
 when they match again. Remember the local player's team from the last payload in the current
-round where the ids matched, and compare round.win_team with that team on over.
+round where the ids matched and map.phase was live. If the round has no remembered team, a
+matching payload can supply it outside live. Compare round.win_team with that team on over.
 
 Warmup and match phase. Write round, kill, death, and bomb lines only when map.phase is live
 or was live before the payload (from the delta's previously, or the last payload). When a
@@ -52,6 +53,7 @@ https://web.archive.org/web/20261016142919/https://developer.valvesoftware.com/w
 """
 
 from .. import TAG, Chip, EventTimeline, Game, Kind, Mark, Multi, Places, SpanKind, Spans
+from .collect import collect
 from .timeline import BOMB_TEXT, build
 
 
@@ -87,5 +89,7 @@ KINDS = (
          overview=True, legend="Bomb event", chip=Chip("Bomb", "bomb event", "bomb events")),
 )
 
-GAME = Game("cs2", "Counter-Strike 2", procs=lambda cfg: ("cs2",), audio=lambda cfg: "Counter-Strike 2",
-            timeline=EventTimeline(build), lanes=LANES, kinds=KINDS)
+GAME = Game("cs2", "Counter-Strike 2",
+            procs=lambda cfg: ("cs2",) if cfg.cs2_proc is None else (cfg.cs2_proc,),
+            audio=lambda cfg: "Counter-Strike 2", timeline=EventTimeline(build),
+            lanes=LANES, kinds=KINDS, collector=collect)

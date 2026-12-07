@@ -17,6 +17,7 @@ USAGE = """usage: clipdesk <command>
   tag         tag this moment of the live session, right after a play worth clipping (Alt+F12)
   split       start a new part of the live session; no gap, it is only a mark (Alt+F11)
   retag       add the game's moments to clips that were exported without them
+  setup cs2   install Counter-Strike 2's Game State Integration config
   watch       the recorder itself (autostart runs it as the wow-recorder service)
   serve       the clip desk's page (autostart runs it as the clipdesk service)"""
 
@@ -92,5 +93,11 @@ def main() -> None:
         case ["retag"]:
             from .desk import Desk
             Desk(cfg).retag()
+        case ["setup", "cs2"]:
+            from .games.cs2.collect import setup
+            try:
+                print(setup(cfg))
+            except (OSError, ValueError) as e:
+                sys.exit(str(e))
         case _:
             sys.exit(USAGE)

@@ -15,7 +15,7 @@ from datetime import datetime
 from pathlib import Path
 
 from .config import Config
-from .games import GAMES, Game
+from .games import GAMES, Collector, Game
 from .store import HlsSession, Store
 
 TICK = 3.0        # seconds between looks at whether the game is running
@@ -67,6 +67,7 @@ class Recorder:
         self.games = tuple(GAMES.values() if games is None else games)
         self.game: Game | None = None
         self.gsr: subprocess.Popen | None = None
+        self.collector: Collector | None = None
         self.ticks = 0
 
     def start(self) -> None:
@@ -98,23 +99,37 @@ class Recorder:
                     log(f"{game.title} running, recording {session.name}")
                     self.gsr = subprocess.Popen(command(self.cfg, session, game.audio(self.cfg)))
                     self.game = game
+                    if game.collector is not None:
+                        try:
+                            self.collector = game.collector(self.cfg, session.add_events)
+                        except Exception as e:
+                            log(f"{game.title} events off: {e}")
                     break
         self.ticks += 1
         if self.ticks % PRUNE_EVERY == 0:
             self.tidy()
 
     def stop(self) -> None:
-        if self.gsr:
-            self.gsr.send_signal(signal.SIGINT)  # it closes the playlist and exits
-            try:
-                self.gsr.wait(STOP_WAIT)
-            except subprocess.TimeoutExpired:  # stuck: the next tidy closes the playlist instead
-                log("recorder did not stop, killing it")
-                self.gsr.kill()
-                self.gsr.wait()
+        try:
+            if self.gsr:
+                self.gsr.send_signal(signal.SIGINT)  # it closes the playlist and exits
+                try:
+                    self.gsr.wait(STOP_WAIT)
+                except subprocess.TimeoutExpired:  # stuck: the next tidy closes the playlist instead
+                    log("recorder did not stop, killing it")
+                    self.gsr.kill()
+                    self.gsr.wait()
+        finally:
             self.gsr = None
-        self.game = None
-        self.store.end()
+            try:
+                if self.collector is not None:
+                    self.collector.close()
+            except Exception as e:
+                log(f"could not close event collector: {e}")
+            finally:
+                self.collector = None
+                self.game = None
+                self.store.end()
 
 
 def watch(cfg: Config) -> None:
