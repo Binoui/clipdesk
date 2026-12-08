@@ -34,6 +34,7 @@ export const s = {
   shown: [],                   // the events it lists; N walks these
   side: 'sessions',            // what the sidebar shows: 'sessions' or 'moments'
   exporting: '',               // what the export is doing, while there is one
+  keeping: '',                 // what keeping a range is doing, while there is one
 };
 
 // topics that move things along the strip

@@ -16,5 +16,7 @@ export const getGames = () => call('/api/games');
 export const getPart = (name, part) => call('/api/part' + of(name, part));
 export const getTimeline = (name, part) => call('/api/timeline' + of(name, part));
 export const exportClip = clip => call('/api/export', clip);  // { name, part, start, end, label, note }
+export const keepRange = range => call('/api/keep', range);  // { name, part, start, end }
+export const unkeepSession = name => call('/api/unkeep', { name });
 export const tagNow = () => call('/api/tag', {});
 export const splitNow = () => call('/api/split', {});
