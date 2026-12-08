@@ -18,8 +18,11 @@ function draw() {
   else r.textContent = lone ? `Start ${clockAt(sel.a)} · now set the end (O)` : 'No clip yet · press I at the start, O at the end';
   for (const id of ['play', 'setIn', 'setOut', 'last30', 'zoom']) $(id).disabled = !dur;
   $('playSel').disabled = !has;
-  $('export').disabled = !has || !!s.exporting;
+  const busy = !!(s.exporting || s.keeping);
+  $('export').disabled = !has || busy;
   $('exportLabel').textContent = s.exporting || 'Export clip';
+  $('keep').disabled = !has || busy;
+  $('keepLabel').textContent = s.keeping || 'Keep';
   $('clipTag').hidden = !s.events.some(e => e.kind === 'tag');
   $('playLabel').textContent = v.paused ? 'Play' : 'Pause';
   $('now').hidden = !(s.info && s.info.live);
@@ -32,7 +35,8 @@ on('*', draw);
 
 $('play').onclick = togglePlay;
 $('setIn').onclick = act.setIn; $('setOut').onclick = act.setOut; $('last30').onclick = act.last30;
-$('playSel').onclick = act.playSel; $('clipTag').onclick = act.clipTag; $('export').onclick = act.exportClip;
+$('playSel').onclick = act.playSel; $('clipTag').onclick = act.clipTag; $('keep').onclick = act.keepRange; $('export').onclick = act.exportClip;
+$('unkeep').onclick = act.unkeepCur;
 $('zoom').onclick = act.zoomIn; $('showAll').onclick = act.showAll; $('now').onclick = act.jumpNow;
 $('split').onclick = act.splitNow; $('tagNow').onclick = act.tagNow;
 // a control clicked with the mouse gives the keyboard back, so Space keeps meaning play
@@ -92,6 +96,7 @@ document.addEventListener('keydown', e => {
   else if (k === 'o') act.setOut();
   else if (k === 'b') act.last30();
   else if (k === 'p') act.playSel();
+  else if (k === 'k') act.keepRange();
   else if (k === 'z') e.shiftKey ? act.showAll() : act.zoomIn();
   else if (k === 'r') act.jumpNow();
   else if (k === 't') act.clipTag();

@@ -3,6 +3,7 @@
 import * as api from './api.js';
 import { $, caption, toast } from './dom.js';
 import { evText, leadOf } from './events.js';
+import { fmtSpan } from './format.js';
 import { refreshInfo, refreshList } from './load.js';
 import { playFrom, playSpan, seek, v } from './player.js';
 import { s, clockAt, emit, hasClip, isCur, pushSel, setSel, setView, span, undoSel } from './state.js';
@@ -46,8 +47,19 @@ export function clipTag() {
 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const busy = text => { s.exporting = text; emit('busy'); };
+const busyKeep = text => { s.keeping = text; emit('busy'); };
+async function waitForLive(want, setBusy) {
+  // a live clip can end a few seconds past what is on disk: wait for the recorder to write them
+  for (let n = 0; s.info.live && s.dur < s.sel.b - 0.05 && n < 12 && isCur(want.name, want.part); n++) {
+    setBusy('Waiting for the recorder…');
+    await sleep(750); await refreshInfo();
+  }
+  if (!isCur(want.name, want.part)) throw new Error('The session changed before the clip was saved.');
+  const b = Math.min(s.sel.b, s.dur), a = Math.max(0, s.sel.a - (s.sel.b - b));  // recorder still behind: same length, ending where it ends
+  return [a, b];
+}
 export async function exportClip() {
-  if (s.exporting) return;
+  if (s.exporting || s.keeping) return;
   if (!s.cur || !hasClip()) return toast('Set a start (I) and an end (O) first.', true);
   const same = s.list.clips.find(c => c.session === s.cur.name && (c.part || 0) === s.cur.part &&
     Math.abs(c.start - s.sel.a) < 0.05 && Math.abs(c.end - s.sel.b) < 0.05);
@@ -55,14 +67,8 @@ export async function exportClip() {
   const want = s.cur;
   busy('Export clip');
   try {
-    // a live clip can end a few seconds past what is on disk: wait for the recorder to write them
-    for (let n = 0; s.info.live && s.dur < s.sel.b - 0.05 && n < 12 && isCur(want.name, want.part); n++) {
-      busy('Waiting for the recorder…');
-      await sleep(750); await refreshInfo();
-    }
-    if (!isCur(want.name, want.part)) throw new Error('The session changed before the clip was saved.');
+    const [a, b] = await waitForLive(want, busy);
     busy('Saving…');
-    const b = Math.min(s.sel.b, s.dur), a = Math.max(0, s.sel.a - (s.sel.b - b));  // recorder still behind: same length, ending where it ends
     const r = await api.exportClip({ name: want.name, part: want.part, start: a, end: b, label: $('label').value, note: $('note').value });
     toast('Saved ' + r.file);
     $('note').value = '';
@@ -72,6 +78,32 @@ export async function exportClip() {
     await refreshList();
   } catch (e) { toast(e.message, true); }
   busy('');
+}
+export async function keepRange() {
+  if (s.exporting || s.keeping) return;
+  if (!s.cur || !hasClip()) return toast('Set a start (I) and an end (O) first.', true);
+  const want = s.cur;
+  busyKeep('Keep');
+  try {
+    const [a, b] = await waitForLive(want, busyKeep);
+    busyKeep('Keeping…');
+    const r = await api.keepRange({ name: want.name, part: want.part, start: a, end: b });
+    toast(`Kept ${fmtSpan(r.duration)}`);
+    if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
+    pushSel(); s.sel = { a: null, b: null };
+    emit('sel');
+    await refreshList();
+  } catch (e) { toast(e.message, true); }
+  busyKeep('');
+}
+export async function unkeepCur() {
+  const x = s.cur && s.list.sessions.find(x => x.name === s.cur.name);
+  if (!x || !x.kept) return;
+  try {
+    await api.unkeepSession(x.name);
+    toast('Let go. Rotation can delete this session again.');
+    await refreshList();
+  } catch (e) { toast(e.message, true); }
 }
 
 // ---------- the strip's window ----------

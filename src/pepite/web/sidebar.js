@@ -7,6 +7,7 @@ import { openPart } from './load.js';
 import { s, emit, isCur, on } from './state.js';
 
 const LIVE = '<span class="badge live">LIVE</span>';
+const KEPT = '<span class="badge kept">KEPT</span>';
 
 function summaryText(x) {
   if (!x || !x.places) return '';
@@ -19,6 +20,7 @@ function metaLine(len, clips, tags) {
 }
 // the recorder deletes the oldest sessions when the folder is full: say when this one goes
 function expiry(x) {
+  if (x.kept) return '';
   const d = s.list.disk;
   if (!d || !d.rate || x.room == null) return '';
   const h = x.room / d.rate;
@@ -42,13 +44,13 @@ function sessions() {
       const p = x.parts[0] || { live: x.live };
       const sum = summaryText(p.summary);
       box.appendChild(item(isCur(x.name, 0) ? 'on' : '', `s:${x.name}:0`,
-        `<div class="t">${title} ${p.live ? LIVE : ''}</div><div class="m">${metaLine(x.duration, clipsOf(x.name), x.tags)}</div>` +
+        `<div class="t">${title} ${p.live ? LIVE : ''}${x.kept ? KEPT : ''}</div><div class="m">${metaLine(x.duration, clipsOf(x.name), x.tags)}</div>` +
         (sum ? `<div class="s">${sum}</div>` : '') + expiry(x),
         () => openPart(x.name, 0)));
     } else {
       const g = document.createElement('div');
       g.className = 'group';
-      g.innerHTML = `<div class="t">${title}<span>${x.parts.length} parts · ${fmtLen(x.duration)}</span></div>` + expiry(x);
+      g.innerHTML = `<div class="t">${title} ${x.kept ? KEPT : ''}<span>${x.parts.length} parts · ${fmtLen(x.duration)}</span></div>` + expiry(x);
       box.appendChild(g);
       for (const p of [...x.parts].reverse()) {
         const at = new Date(at0.getTime() + p.offset * 1000), sum = summaryText(p.summary);
@@ -81,8 +83,9 @@ function openHeader() {
   if (!x) return;
   const p = x.parts.find(p => p.part === s.cur.part) || x.parts[0] || {};
   const at0 = startDate(x.name), at = new Date(at0.getTime() + (p.offset || 0) * 1000);
-  $('openTitle').innerHTML = `${day(at0)} · ${x.parts.length > 1 ? `Part ${p.part + 1} · ` : ''}${clock(at)} ${p.live ? LIVE : ''}`;
+  $('openTitle').innerHTML = `${day(at0)} · ${x.parts.length > 1 ? `Part ${p.part + 1} · ` : ''}${clock(at)} ${p.live ? LIVE : ''}${x.kept ? KEPT : ''}`;
   $('openMeta').innerHTML = [fmtLen(p.duration), summaryText(p.summary)].filter(Boolean).join(' · ');
+  $('unkeep').hidden = !x.kept;
 }
 
 let drawn = '';
@@ -95,7 +98,8 @@ function render() {
   $('inbox').textContent = s.list.inbox || '';
   $('splitbox').hidden = !s.list.live;
   const d = s.list.disk, gb = b => Math.round(b / 2 ** 30);
-  $('disk').textContent = !d ? '' : `${gb(d.used)} of ${gb(d.cap)} GB used` +
+  const keptText = d && d.kept ? ` · ${d.kept < 0.5 * 2 ** 30 ? '<1' : gb(d.kept)} GB kept` : '';
+  $('disk').textContent = !d ? '' : `${gb(d.used)} of ${gb(d.cap)} GB used${keptText}` +
     (d.rate ? ` · room for about ${Math.max(0, Math.round((d.cap - d.used) / d.rate))} h of play` : '');
   sessions(); clips(); openHeader();
   if (focused) { const el = document.querySelector(`[data-key="${CSS.escape(focused)}"]`); if (el) el.focus(); }

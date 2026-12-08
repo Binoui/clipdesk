@@ -80,6 +80,17 @@ def export(h, req):
                               str(req.get("label", "")), str(req.get("note", ""))))
 
 
+def keep(h, req):
+    start, end = float(req["start"]), float(req["end"])
+    if end - start < 0.5:
+        return h.send_json({"error": "the clip is shorter than half a second"}, 400)
+    h.send_json(h.desk.keep(str(req.get("name", "")), int(req.get("part", 0)), start, end))
+
+
+def unkeep(h, req):
+    h.send_json(h.desk.unkeep(str(req.get("name", ""))))
+
+
 ROUTES = [(method, re.compile(f"^{pattern}$"), handler) for method, pattern, handler in [
     ("GET", r"/", page),
     ("GET", r"/([\w.-]+\.(?:js|css))", asset),
@@ -95,6 +106,8 @@ ROUTES = [(method, re.compile(f"^{pattern}$"), handler) for method, pattern, han
     ("POST", r"/api/split", split),
     ("POST", r"/api/tag", tag),
     ("POST", r"/api/export", export),
+    ("POST", r"/api/keep", keep),
+    ("POST", r"/api/unkeep", unkeep),
 ]]
 
 

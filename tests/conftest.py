@@ -83,9 +83,11 @@ def make_session(root: Path, lengths=(6.0,) * 6, *, start=START, closed=True, sp
     if closed:
         lines.append("#EXT-X-ENDLIST")
     (d / "index.m3u8").write_text("\n".join(lines) + "\n")
-    if lengths:
-        first_written = start + skew + lengths[0]
-        os.utime(d / "seg00000.m4s", (first_written, first_written))
+    elapsed = 0.0
+    for i, length in enumerate(lengths):
+        elapsed += length
+        written = start + skew + elapsed
+        os.utime(d / f"seg{i:05d}.m4s", (written, written))
     if splits:
         (d / "splits").write_text("".join(f"{s}\n" for s in splits))
     if tags:
@@ -293,9 +295,13 @@ def use_media(media: Path, root: Path, *, start=START, splits=(), game=None) -> 
     """Copy the real HLS session into root as the session that started at `start`."""
     d = root / session_name(start)
     shutil.copytree(media / "hls", d)
-    first = d / "seg00000.m4s"
-    length = float(next(x for x in (d / "index.m3u8").read_text().splitlines() if x.startswith("#EXTINF:"))[8:].rstrip(","))
-    os.utime(first, (start + SKEW + length, start + SKEW + length))
+    lines = (d / "index.m3u8").read_text().splitlines()
+    elapsed = 0.0
+    for i, line in enumerate(lines[:-1]):
+        if line.startswith("#EXTINF:"):
+            elapsed += float(line[8:].split(",")[0])
+            written = start + SKEW + elapsed
+            os.utime(d / lines[i + 1].strip(), (written, written))
     if splits:
         (d / "splits").write_text("".join(f"{s}\n" for s in splits))
     if game is not None:

@@ -40,6 +40,7 @@ aside h2 { font-size: 11px; letter-spacing: .08em; text-transform: uppercase; co
 .tags { color: var(--tag); }
 .badge { font-size: 11px; font-weight: 700; letter-spacing: .05em; padding: 0 6px; border-radius: 3px; }
 .badge.live { background: #c92a35; color: #fff; }
+.badge.kept { background: #3b3019; color: var(--accent); border: 1px solid rgba(232, 176, 74, .4); }
 .empty { color: var(--dim); padding: 4px 16px 12px; font-size: 13px; }
 
 .back { display: flex; align-items: center; gap: 6px; background: none; border: 0; color: var(--dim); font: inherit;
@@ -49,6 +50,7 @@ aside h2 { font-size: 11px; letter-spacing: .08em; text-transform: uppercase; co
 .open { padding: 2px 16px 0; }
 .open .t { font-weight: 600; font-size: 15px; display: flex; align-items: center; gap: 8px; }
 .open .m { color: var(--dim); font-size: 12px; margin-top: 2px; }
+.open .unkeep { margin-top: 8px; padding: 4px 9px; font-size: 12px; border-color: var(--edge); }
 .chips { display: flex; flex-wrap: wrap; gap: 6px; padding: 12px 16px 8px; }
 .chip { display: inline-flex; align-items: center; gap: 4px; padding: 3px 9px; border-radius: 999px; font: inherit;
   font-size: 12px; cursor: pointer; background: none; color: var(--dim); border: 1px solid var(--edge); }

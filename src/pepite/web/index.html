@@ -22,7 +22,11 @@
         <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 3 5 8l5 5"/></svg>
         All sessions
       </button>
-      <div class="open"><div class="t" id="openTitle"></div><div class="m" id="openMeta"></div></div>
+      <div class="open">
+        <div class="t" id="openTitle"></div>
+        <div class="m" id="openMeta"></div>
+        <button class="b quiet unkeep" id="unkeep" type="button" hidden>Let it go</button>
+      </div>
       <div class="chips" id="chips" role="group" aria-label="Kinds of moments to list"></div>
       <div class="mhint">N next · Shift+N previous · click one to play it</div>
       <div class="moments" id="moments"></div>
@@ -86,6 +90,7 @@
         <span class="range" id="range"></span>
         <input type="text" id="label" aria-label="Clip name" placeholder="name (short, for the file)">
         <input type="text" id="note" aria-label="What happens in the clip" placeholder="what happens / the joke (optional)">
+        <button class="b" id="keep" type="button"><span id="keepLabel">Keep</span> <kbd>K</kbd></button>
         <button class="b go" id="export" type="button"><span id="exportLabel">Export clip</span> <kbd>Enter</kbd></button>
       </div>
     </div>
@@ -125,6 +130,7 @@
         <dt><kbd>P</kbd></dt><dd>play the clip</dd>
         <dt><kbd>T</kbd></dt><dd>select the 30 s before the next tag</dd>
         <dt><kbd>Esc</kbd></dt><dd>clear the clip (<kbd>Ctrl</kbd>+<kbd>Z</kbd> brings it back)</dd>
+        <dt><kbd>K</kbd></dt><dd>keep the selected range so rotation never deletes it ("Let it go" in its open view undoes this)</dd>
         <dt><kbd>Enter</kbd></dt><dd>go to the name field; <kbd>Enter</kbd> there saves the clip</dd>
       </dl>
       <h3>In game</h3>

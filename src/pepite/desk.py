@@ -27,7 +27,7 @@ class Desk:
     def _timeline_for(self, game_id: str) -> Timelines:
         return self.timelines.get(game_id, self.empty_timeline)
 
-    def _session(self, s: Session) -> dict:
+    def _session(self, s: Session, size: int) -> dict:
         game_id = s.game
         game = GAMES.get(game_id)
         timeline = self._timeline_for(game_id)
@@ -37,23 +37,26 @@ class Desk:
             end = parts[i + 1].offset if i + 1 < len(parts) else float("inf")
             out.append({**_part(p), "tags": sum(p.offset <= t < end for t in tags),
                         "summary": timeline.summary(s, p)})
-        return {"name": s.name, "kind": s.kind, "live": s.live, "size": s.size(),
+        return {"name": s.name, "kind": s.kind, "live": s.live, "kept": s.kept, "size": size,
                 "game": {"id": game_id, "title": game.title if game else game_id},
                 "duration": sum(p.duration for p in parts), "parts": out, "tags": len(tags)}
 
     def state(self) -> dict:
         """Everything the sidebar lists: sessions with their parts, clips, and how full the disk is."""
         live = self.store.live_name()
-        sessions = [self._session(s) for s in self.store.sessions()]
-        sizes = {s["name"]: s["size"] for s in sessions}
-        for name, left in store.room(sizes, live, self.cfg.cap).items():
+        raw = self.store.sessions()
+        sizes = self.store.sizes(raw)
+        kept = {s.name for s in raw if s.kept}
+        sessions = [self._session(s, sizes[s.name]) for s in raw]
+        for name, left in store.room(sizes, live, self.cfg.cap, kept).items():
             next(s for s in sessions if s["name"] == name)["room"] = left
         # bytes per hour of play, from the sessions long enough to tell
         long = [s for s in sessions if s["duration"] > 600]
         rate = sum(s["size"] for s in long) / sum(s["duration"] for s in long) * 3600 if long else None
         return {"sessions": sessions, "clips": [self._clip(c) for c in self.inbox.clips()],
                 "inbox": str(self.inbox.path), "live": live,
-                "disk": {"used": sum(sizes.values()), "cap": self.cfg.cap, "rate": rate}}
+                "disk": {"used": sum(sizes.values()), "kept": sum(sizes[n] for n in kept),
+                         "cap": self.cfg.cap, "rate": rate}}
 
     def _clip(self, meta: dict) -> dict:
         """A clip's .json and what it holds, in its game's words. A clip that names no game was cut before games
@@ -99,6 +102,18 @@ class Desk:
     def export(self, name: str, index: int, start: float, end: float, label: str, note: str) -> dict:
         s = self.store.get(name)
         return export.export(self.inbox, self._timeline_for(s.game), s, s.part(index), start, end, label, note)
+
+    def keep(self, name: str, index: int, start: float, end: float) -> dict:
+        s = self.store.get(name)
+        p = s.part(index)
+        clock = s.clock(p)
+        kept = self.store.keep(s, clock.session(start), clock.session(end), part=p)
+        return {"name": kept.name, "part": 0, "duration": sum(x.duration for x in kept.parts())}
+
+    def unkeep(self, name: str) -> dict:
+        s = self.store.get(name)
+        s.unkeep()
+        return {"name": s.name, "kept": s.kept}
 
     def retag(self) -> None:
         export.retag(self.inbox, self.store, self.timelines.get)
