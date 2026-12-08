@@ -23,6 +23,7 @@ import re
 import shutil
 import tempfile
 import threading
+import time
 from collections.abc import Collection
 from contextlib import contextmanager
 from dataclasses import dataclass
@@ -281,9 +282,6 @@ class HlsSession(Session):
         with (self.path / "tags").open("a") as f:
             f.write(f"{wall:.3f}\n")
 
-    def size(self) -> int:
-        return sum(f.stat().st_size for f in self.path.rglob("*") if f.is_file())
-
     def delete(self) -> None:
         shutil.rmtree(self.path)
         self.store.pieces_cache.pop(self.name, None)
@@ -341,9 +339,6 @@ class FileSession(Session):
 
     def _files(self) -> list[Path]:
         return [self.path] if self.path.is_file() else []
-
-    def size(self) -> int:
-        return self.path.stat().st_size
 
     def delete(self) -> None:
         self.path.unlink()
@@ -421,9 +416,14 @@ class Store:
 
     def finalize(self) -> list[str]:
         """Close the playlists of sessions that ended without the recorder doing it (crash, power cut) and
-        drop session folders that never got a piece. Returns the names it closed."""
+        drop session folders that never got a piece or a kept range that was never finished. Returns the names
+        it closed."""
         live, closed = self.live_name(), []
         for d in sorted(self.root.iterdir()):
+            if d.is_dir() and d.name.startswith(".keep-"):
+                if time.time() - d.stat().st_mtime > 3600:  # the page may be building it right now
+                    shutil.rmtree(d, ignore_errors=True)
+                continue
             if not d.is_dir() or not SESSION.match(d.name) or d.name == live:
                 continue
             playlist = d / "index.m3u8"

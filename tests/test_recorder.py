@@ -201,7 +201,7 @@ def test_prune_deletes_the_oldest_until_the_folder_fits(tmp_path):
     c = make_session(tmp_path, start=START + 7200)
     (tmp_path / "keep.txt").write_text("not a session")
     one = folder_size(a)
-    sizes = {s.name: s.size() for s in store.sessions()}
+    sizes = store.sizes()
 
     assert store.prune(3 * one) == []
     (tmp_path / ".live").write_text(a.name + "\n")  # the oldest is being recorded: it stays
@@ -298,3 +298,14 @@ def test_unknown_command_prints_usage(desk):
 def test_settings_from_before_the_rename_still_count():
     assert Config.from_env({"CLIPDESK_DIR": "/old"}).sessions == Path("/old")
     assert Config.from_env({"CLIPDESK_DIR": "/old", "PEPITE_DIR": "/new"}).sessions == Path("/new")
+
+
+def test_finalize_drops_an_old_unfinished_keep_but_not_one_being_built(tmp_path):
+    store = Store(tmp_path)
+    old, fresh = tmp_path / ".keep-old", tmp_path / ".keep-fresh"
+    for d in (old, fresh):
+        d.mkdir()
+        (d / "init.mp4").write_bytes(b"i")
+    os.utime(old, (time.time() - 7200, time.time() - 7200))
+    store.finalize()
+    assert not old.exists() and fresh.is_dir()
