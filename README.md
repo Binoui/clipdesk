@@ -6,6 +6,7 @@ a small web page to scrub through your sessions and export trimmed clips.
 - While a supported game runs, `gpu-screen-recorder` records the screen and the game's sound into 6 s HLS pieces.
   Nothing to start or stop; a crash loses at most the last few seconds.
 - The oldest sessions are deleted once the folder passes a size cap (120 GB by default).
+- Keep any range of a session (`K`) as a hardlinked session that rotation never deletes until you let it go.
 - **Alt+F10** opens Pépite on the last 30 s. **Alt+F12** tags the moment right after a play.
   **Alt+F11** starts a new part of a long session.
 - Pépite draws the game's lanes under the timeline. Exported clips get a `.json` beside them with
@@ -132,6 +133,7 @@ tests/
 
 <sessions folder>/<start time>/game   the recorded game's id
 <sessions folder>/<start time>/events.jsonl   CS2 events in wall-clock order
+<sessions folder>/<start time>/keep   JSON marker that exempts a kept session from pruning
 ```
 
 Rules that keep it small:
