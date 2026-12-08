@@ -8,6 +8,7 @@
     splits                  piece numbers at which a new part starts, one per line
     tags                    wall-clock times tagged with the hotkey, one per line
     events.jsonl            game events in wall-clock order, one JSON object per line
+    keep                    JSON marker: never pruned while this file exists
     thumbs/00000.jpg        a thumbnail per piece, made when the page first asks for it
   <start time>.mp4          a session from the first version: one file, always one part
   .thumbs/<name>/           thumbnails of those
@@ -20,7 +21,9 @@ import json
 import os
 import re
 import shutil
+import tempfile
 import threading
+from collections.abc import Collection
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime
@@ -94,6 +97,16 @@ class Session:
             raise NotFound("no such part")
         return parts[index]
 
+    @property
+    def kept(self) -> bool:
+        return False
+
+    def unkeep(self) -> None:
+        pass
+
+    def _files(self) -> list[Path]:
+        return []
+
     def tags(self) -> list[float]:
         """Tagged moments, in session seconds."""
         return []
@@ -127,6 +140,16 @@ class HlsSession(Session):
     @property
     def live(self) -> bool:
         return self.name == self.store.live_name()
+
+    @property
+    def kept(self) -> bool:
+        return (self.path / "keep").is_file()
+
+    def unkeep(self) -> None:
+        (self.path / "keep").unlink(missing_ok=True)
+
+    def _files(self) -> list[Path]:
+        return [f for f in self.path.rglob("*") if f.is_file()]
 
     def pieces(self) -> tuple[list[Piece], bool]:
         """Every finished piece in the playlist, and whether the playlist is closed."""
@@ -316,6 +339,9 @@ class FileSession(Session):
     def parts(self) -> list[Part]:
         return [Part(0, 0, 0, 0.0, ffmpeg.duration(self.path) or 0.0, False)]
 
+    def _files(self) -> list[Path]:
+        return [self.path] if self.path.is_file() else []
+
     def size(self) -> int:
         return self.path.stat().st_size
 
@@ -344,6 +370,7 @@ class Store:
         self.pieces_cache: dict[str, tuple[tuple[float, int], tuple[list[Piece], bool]]] = {}
         self.events_cache: dict[str, tuple[tuple[int, int], list[dict]]] = {}
         self.split_lock = threading.Lock()
+        self.keep_lock = threading.Lock()
         self.thumb_slots = threading.Semaphore(3)
 
     def live_name(self) -> str:
@@ -409,30 +436,118 @@ class Store:
                 shutil.rmtree(d)
         return closed
 
+    def sizes(self, sessions: list[HlsSession | FileSession] | None = None) -> dict[str, int]:
+        """Bytes owned by each session, counting each inode once. Kept sessions claim shared inodes first,
+        then the live session, then newer sessions (which outlive older ones during pruning)."""
+        if sessions is None:
+            sessions = self.sessions()
+        live = self.live_name()
+        kept = sorted((s for s in sessions if s.kept), key=lambda s: s.name)
+        living = [s for s in sessions if not s.kept and s.name == live]
+        rest = sorted((s for s in sessions if not s.kept and s.name != live), key=lambda s: s.name, reverse=True)
+        seen: set[tuple[int, int]] = set()
+        out: dict[str, int] = {}
+        for s in [*kept, *living, *rest]:
+            total = 0
+            for f in s._files():
+                try:
+                    st = f.stat()
+                except OSError:
+                    continue
+                ino = (st.st_dev, st.st_ino)
+                if ino not in seen:
+                    seen.add(ino)
+                    total += st.st_size
+            out[s.name] = total
+        return out
+
+    def keep(self, session: Session, a: float, b: float, *, part: Part | None = None) -> HlsSession:
+        """Keep session seconds a..b as a new, unprunable HLS session whose pieces are hardlinked."""
+        if not isinstance(session, HlsSession):
+            raise RuntimeError("old single-file sessions cannot be kept")
+        use = [p for p in session.pieces()[0] if p.start + p.length > a and p.start < b] if b > a else []
+        if not use or not all(PIECE.match(p.file) for p in use):
+            raise RuntimeError("that part of the session isn't recorded yet")
+        clock = session.clock()
+        wall_start = clock.wall(use[0].start)
+        wall_end = clock.wall(use[-1].start + use[-1].length)
+        tmp = Path(tempfile.mkdtemp(prefix=".keep-", dir=self.root))
+        try:
+            os.link(session.path / "init.mp4", tmp / "init.mp4")
+            lines = ["#EXTM3U", "#EXT-X-VERSION:7",
+                     f"#EXT-X-TARGETDURATION:{max([7] + [int(p.length) + 1 for p in use])}",
+                     "#EXT-X-MEDIA-SEQUENCE:0", "#EXT-X-PLAYLIST-TYPE:EVENT", "#EXT-X-INDEPENDENT-SEGMENTS",
+                     '#EXT-X-MAP:URI="init.mp4"']
+            for i, p in enumerate(use):
+                dst_file = f"seg{i:05d}.m4s"
+                os.link(session.path / p.file, tmp / dst_file)
+                lines += [f"#EXTINF:{p.length:.6f},", dst_file]
+            lines.append("#EXT-X-ENDLIST")
+            (tmp / "index.m3u8").write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+            game_file = session.path / "game"
+            if game_file.is_file():
+                (tmp / "game").write_bytes(game_file.read_bytes())
+
+            tags_file = session.path / "tags"
+            if tags_file.is_file():
+                try:
+                    stamps = [float(x) for x in tags_file.read_text().split()]
+                except (OSError, ValueError):
+                    stamps = []
+                in_span = [s for s in stamps if wall_start <= s <= wall_end]
+                if in_span:
+                    (tmp / "tags").write_text("".join(f"{s:.3f}\n" for s in in_span), encoding="utf-8")
+
+            events = [e for e in session.events() if e["at"] <= wall_end]
+            if events:
+                data = "\n".join(json.dumps(e, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
+                                 for e in events) + "\n"
+                (tmp / "events.jsonl").write_text(data, encoding="utf-8")
+
+            offset = part.offset if part else 0.0
+            meta = {"from": session.name, "part": part.index if part else 0,
+                    "start": round(a - offset, 3), "end": round(b - offset, 3),
+                    "kept": datetime.now().isoformat(timespec="seconds")}
+            (tmp / "keep").write_text(json.dumps(meta, indent=2) + "\n", encoding="utf-8")
+
+            with self.keep_lock:
+                ts = round(wall_start)
+                while True:
+                    name = datetime.fromtimestamp(ts).strftime("%Y-%m-%d_%H-%M-%S")
+                    if not (self.root / name).exists():
+                        tmp.rename(self.root / name)
+                        break
+                    ts += 1
+        except BaseException:
+            shutil.rmtree(tmp, ignore_errors=True)
+            raise
+        return HlsSession(self, name)
+
     def prune(self, cap: int) -> list[str]:
-        """Delete the oldest sessions until the folder fits the cap; never the live one. Returns their names.
-        room() below tells the page the same thing ahead of time."""
+        """Delete the oldest unkept sessions until the folder fits the cap; never the live or kept ones.
+        Returns their names. room() below tells the page the same thing ahead of time."""
         live, gone = self.live_name(), []
         sessions = sorted(self.sessions(), key=lambda x: x.name)
-        sizes = {x.name: x.size() for x in sessions}
+        sizes = self.sizes(sessions)
         total = sum(sizes.values())
         for x in sessions:
             if total <= cap:
                 break
-            if x.name != live:
+            if x.name != live and not x.kept:
                 x.delete()
                 total -= sizes[x.name]
                 gone.append(x.name)
         return gone
 
 
-def room(sizes: dict[str, int], live: str, cap: int) -> dict[str, int]:
+def room(sizes: dict[str, int], live: str, cap: int, kept: Collection[str] = ()) -> dict[str, int]:
     """How many more bytes can be recorded before each session is deleted. The oldest goes first when the
-    folder passes the cap, never the live one; names sort by age."""
+    folder passes the cap, never the live or kept ones; names sort by age."""
     used = sum(sizes.values())
     out, older = {}, 0
     for name in sorted(sizes):
-        if name != live:
+        if name != live and name not in kept:
             out[name] = max(0, cap - used + older)
             older += sizes[name]
     return out
